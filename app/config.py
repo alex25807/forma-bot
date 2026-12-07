@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     PAYMENT_PROVIDER_TOKEN: str = ""
     STANDARD_PRICE: int = 29900
     PREMIUM_PRICE: int = 49900
+    DATABASE_PATH: str = ""
+    DATA_DIR: str = ""
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 

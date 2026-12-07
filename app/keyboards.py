@@ -413,12 +413,33 @@ def kb_fitness_done():
     ])
 
 
-def kb_payment_plans():
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🔹 Стандарт — 299 ₽/мес", callback_data="pay:plan:standard")],
-        [InlineKeyboardButton(text="🔸 Премиум — 499 ₽/мес", callback_data="pay:plan:premium")],
-        [InlineKeyboardButton(text="↩️ Назад", callback_data="back:menu")],
+def kb_payment_plans(current_plan: str = "free"):
+    from app.config import settings
+    from app.services.billing import format_rub
+
+    std = format_rub(settings.STANDARD_PRICE)
+    prem = format_rub(settings.PREMIUM_PRICE)
+    rows = []
+    if current_plan != "premium":
+        std_label = "Продлить Стандарт" if current_plan == "standard" else "Стандарт"
+        rows.append([
+            InlineKeyboardButton(
+                text=f"🔹 {std_label} — {std} ₽/мес",
+                callback_data="pay:plan:standard",
+            )
+        ])
+    prem_label = (
+        "Продлить Премиум" if current_plan == "premium"
+        else ("Перейти на Премиум" if current_plan == "standard" else "Премиум")
+    )
+    rows.append([
+        InlineKeyboardButton(
+            text=f"🔸 {prem_label} — {prem} ₽/мес",
+            callback_data="pay:plan:premium",
+        )
     ])
+    rows.append([InlineKeyboardButton(text="↩️ Назад", callback_data="back:menu")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def kb_post_menu_upsell():
