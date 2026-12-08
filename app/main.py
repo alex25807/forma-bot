@@ -25,7 +25,7 @@ async def health_handler(request):
 
 
 async def run_health_server():
-    """Minimal HTTP server so Railway knows the process is alive."""
+    """Minimal HTTP server so systemd / the host can probe /health."""
     port = int(os.environ.get("PORT", 8080))
     app = web.Application()
     app.router.add_get("/", health_handler)
@@ -41,7 +41,8 @@ async def main():
     logger.info("Starting bot in polling mode...")
     if not (settings.BOT_TOKEN or "").strip():
         logger.error(
-            "BOT_TOKEN пустой. Задайте переменную BOT_TOKEN в Railway (Variables) или в .env."
+            "BOT_TOKEN пустой. Задайте BOT_TOKEN в .env на Timeweb VDS "
+            "(или в Variables, если ещё крутите Railway)."
         )
         raise SystemExit(1)
     if missing_persistent_storage():
@@ -58,14 +59,15 @@ async def main():
         logger.info("Telegram OK, logged in as @%s (id=%s)", me.username, me.id)
     except TelegramUnauthorizedError as e:
         logger.error(
-            "Telegram отклонил токен (неверный или отозван BOT_TOKEN). Проверьте значение в Railway. %s",
+            "Telegram отклонил токен (неверный или отозван BOT_TOKEN). Проверьте .env. %s",
             e,
         )
         raise SystemExit(1) from e
     except TelegramConflictError as e:
         logger.error(
             "Конфликт: уже запущен другой процесс long polling с этим BOT_TOKEN "
-            "(второй Railway-сервис, локальный запуск или webhook). Остановите лишний. %s",
+            "(Railway ещё не остановлен, второй systemd, локальный запуск или webhook). "
+            "Остановите лишний. %s",
             e,
         )
         raise SystemExit(1) from e

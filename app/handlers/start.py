@@ -2,7 +2,8 @@ from aiogram import Router, F
 from aiogram.filters import CommandStart
 from aiogram.types import Message, CallbackQuery
 
-from app.keyboards import kb_start, kb_consent, kb_quick_start, remove_kb
+from app.keyboards import kb_start, kb_consent, kb_quick_start, kb_story_teaser, remove_kb
+from app.stories import TEASER_TEXT
 from app.services.database import (
     a_add_subscriber as add_subscriber,
     a_is_subscribed as is_subscribed,
@@ -41,24 +42,21 @@ WELCOME_TEXT = (
     "━━━━━━━━━━━━━━━━━━━━━\n"
     "       <b>F O R M A</b>\n"
     "━━━━━━━━━━━━━━━━━━━━━\n\n"
-    "Благожелательный, ненавязчивый сервис\n"
-    "по управлению формой тела.\n"
-    "Без жёстких диет, без срывов,\n"
-    "без чувства вины.\n\n"
-    "<b>Воспользовавшись сервисом, Вы получите:</b>\n"
-    "• ориентир КБЖУ под Ваши параметры — без догадок\n"
-    "• меню с возможностью выбора предпочитаемой кухни\n"
-    "  и точными граммовками\n"
-    "• учёт здоровья, ограничений и Ваших предпочтений\n"
-    "• поддержку каждый день: утром — курс, вечером — разбор\n"
-    "• трекер прогресса: вес, графики и короткая статистика\n"
-    "• быстрые ответы «что поесть» — чтобы держать ритм\n\n"
-    "<b>С чего начать:</b>\n"
-    "1) Нажмите «📊 Рассчитать ориентир»\n"
-    "2) Получите меню с выбранной кухней\n"
-    "3) Отмечайтесь утром и вечером\n\n"
-    "Если хотите готовый маршрут —\n"
-    "нажмите «🎯 Мини-челлендж 3 дня».\n\n"
+    "Не диета. Опора на каждый день.\n"
+    "Чтобы питание не отнимало волю,\n"
+    "а давало энергию до вечера.\n\n"
+    "За 2–3 минуты — персональный ориентир\n"
+    "и меню на 3 дня. Дальше бот держит ритм:\n"
+    "утро, вечер, «что поесть», без чувства вины.\n\n"
+    "Это нужно не «когда-нибудь», а сегодня:\n"
+    "лестница, сон, давление, провал после обеда\n"
+    "уже забирают день. Меню возвращает запас хода.\n\n"
+    "<b>С чего начать</b>\n"
+    "• «📖 Истории людей» — узнать себя\n"
+    "• «🎯 Мини-челлендж 3 дня» — тот же маршрут\n"
+    "• «📊 Рассчитать ориентир» — сразу к меню\n\n"
+    "Подробный список возможностей —\n"
+    "в «ℹ️ Как это работает».\n\n"
     "Выберите действие 👇"
 )
 
@@ -160,7 +158,7 @@ async def accept_consent(cb: CallbackQuery):
     await add_subscriber(cb.from_user.id, cb.from_user.username, cb.from_user.first_name)
     await cb.message.edit_text("✅ Спасибо! Согласие принято.")
     await cb.message.answer("Обновляю интерфейс…", reply_markup=remove_kb)
-    await cb.message.answer(WELCOME_TEXT, parse_mode="HTML", reply_markup=await _kb(cb.from_user.id))
+    await cb.message.answer(TEASER_TEXT, parse_mode="HTML", reply_markup=kb_story_teaser())
     await cb.answer()
 
 
