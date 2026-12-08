@@ -45,10 +45,16 @@ from app.keyboards import (
 )
 from app.services.nutrition import compute_kbju
 from app.services.llm import chat_completion
+from app.services.access import (
+    MAX_DISH_NAME_LEN,
+    can_generate_menu,
+    can_recipe,
+    can_show_renew_menu,
+)
+from app.services.telegram_text import answer_llm_html
 from app.services.database import (
     a_is_subscribed as is_subscribed,
     a_get_profile as get_profile,
-    a_is_whitelisted as is_whitelisted,
     a_get_menu_count as get_menu_count,
     a_days_since_last_menu as days_since_last_menu,
     a_save_profile as save_profile,
@@ -77,11 +83,8 @@ async def _kb(user_id: int):
     has_profile = profile is not None
     plan = await get_user_plan(user_id)
     days = await days_since_last_menu(user_id)
-    can_renew = (
-        has_profile
-        and (sub or plan != "free")
-        and days is not None
-        and days >= MENU_PERIOD
+    can_renew = can_show_renew_menu(
+        plan=plan, has_profile=has_profile, days_since=days, period=MENU_PERIOD
     )
     newbie = await is_newbie_mode(user_id)
     return kb_start(sub, has_profile, can_renew, plan=plan, newbie_mode=newbie)
@@ -317,6 +320,14 @@ async def edit_restart(cb: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data == "main:calc")
 async def calc_start(cb: CallbackQuery, state: FSMContext):
+    if not await can_generate_menu(cb.from_user.id):
+        await cb.answer()
+        await cb.message.edit_text(
+            "🔒 Бесплатно доступно одно меню на 3 дня.\n"
+            "Обновление меню — на тарифе «Стандарт» и выше.",
+            reply_markup=kb_locked_offer(),
+        )
+        return
     await state.set_state(CalcForm.gender)
     await cb.message.edit_text(
         "📊 <b>Расчёт ориентира</b>\n\n"
@@ -934,6 +945,16 @@ async def set_soup_pref(cb: CallbackQuery, state: FSMContext):
 
 @router.callback_query(CalcForm.menu_confirm, F.data == "menu:yes")
 async def generate_menu(cb: CallbackQuery, state: FSMContext):
+    if not await can_generate_menu(cb.from_user.id):
+        await state.clear()
+        await cb.answer()
+        await cb.message.edit_text(
+            "🔒 Бесплатно доступно одно меню на 3 дня.\n"
+            "Обновление меню — на тарифе «Стандарт» и выше.",
+            reply_markup=kb_locked_offer(),
+        )
+        return
+
     data = await state.get_data()
     kbju = data["kbju"]
     restrictions = data.get("restrictions", [])
@@ -974,26 +995,36 @@ async def generate_menu(cb: CallbackQuery, state: FSMContext):
         f"{prefs_excl_text}"
     )
 
-    menu_text = await chat_completion(
+    result = await chat_completion(
         system=system_prompt, user=user_prompt,
         user_id=cb.from_user.id, action="menu_generate",
     )
-    bad_groups = _detect_disallowed_groups(menu_text, food_prefs)
-    if bad_groups:
-        bad_labels = ", ".join(FOOD_PREF_LABELS[g].split(" ", 1)[1] for g in bad_groups)
-        retry_prompt = (
-            user_prompt
-            + "\n\n"
-            + f"ПРЕДЫДУЩИЙ ВАРИАНТ нарушил ограничения по продуктам: {bad_labels}.\n"
-            + "Сгенерируйте НОВОЕ меню заново и исключите эти группы."
-        )
-        menu_text = await chat_completion(
-            system=system_prompt,
-            user=retry_prompt,
-            user_id=cb.from_user.id,
-            action="menu_generate_retry",
-        )
+    if result.ok:
+        bad_groups = _detect_disallowed_groups(result.text, food_prefs)
+        if bad_groups:
+            bad_labels = ", ".join(FOOD_PREF_LABELS[g].split(" ", 1)[1] for g in bad_groups)
+            retry_prompt = (
+                user_prompt
+                + "\n\n"
+                + f"ПРЕДЫДУЩИЙ ВАРИАНТ нарушил ограничения по продуктам: {bad_labels}.\n"
+                + "Сгенерируйте НОВОЕ меню заново и исключите эти группы."
+            )
+            result = await chat_completion(
+                system=system_prompt,
+                user=retry_prompt,
+                user_id=cb.from_user.id,
+                action="menu_generate_retry",
+            )
 
+    if not result.ok:
+        await wait_msg.delete()
+        await cb.message.answer(
+            result.error,
+            reply_markup=await _kb(cb.from_user.id),
+        )
+        return
+
+    menu_text = result.text
     await save_menu(
         cb.from_user.id,
         kbju["calories"],
@@ -1071,10 +1102,9 @@ async def renew_menu(cb: CallbackQuery):
         await cb.answer("Сначала рассчитайте ориентир 📊", show_alert=True)
         return
 
-    if not (await is_subscribed(uid) or await is_whitelisted(uid)):
+    if not await has_standard_access(uid):
         await cb.answer(
-            "Обновление меню доступно подписчикам.\n"
-            "Нажмите «✨ Подписаться» в главном меню.",
+            "Обновление меню доступно на тарифе «Стандарт» и выше.",
             show_alert=True,
         )
         return
@@ -1179,26 +1209,36 @@ async def renew_menu(cb: CallbackQuery):
         "ВАЖНО: составьте НОВОЕ меню, с другими блюдами. Разнообразие важно!"
     )
 
-    menu_text = await chat_completion(
+    result = await chat_completion(
         system=system_prompt, user=user_prompt,
         user_id=uid, action="menu_renew",
     )
-    bad_groups = _detect_disallowed_groups(menu_text, food_prefs)
-    if bad_groups:
-        bad_labels = ", ".join(FOOD_PREF_LABELS[g].split(" ", 1)[1] for g in bad_groups)
-        retry_prompt = (
-            user_prompt
-            + "\n\n"
-            + f"ПРЕДЫДУЩИЙ ВАРИАНТ нарушил ограничения по продуктам: {bad_labels}.\n"
-            + "Сгенерируйте НОВОЕ меню заново и исключите эти группы."
-        )
-        menu_text = await chat_completion(
-            system=system_prompt,
-            user=retry_prompt,
-            user_id=uid,
-            action="menu_renew_retry",
-        )
+    if result.ok:
+        bad_groups = _detect_disallowed_groups(result.text, food_prefs)
+        if bad_groups:
+            bad_labels = ", ".join(FOOD_PREF_LABELS[g].split(" ", 1)[1] for g in bad_groups)
+            retry_prompt = (
+                user_prompt
+                + "\n\n"
+                + f"ПРЕДЫДУЩИЙ ВАРИАНТ нарушил ограничения по продуктам: {bad_labels}.\n"
+                + "Сгенерируйте НОВОЕ меню заново и исключите эти группы."
+            )
+            result = await chat_completion(
+                system=system_prompt,
+                user=retry_prompt,
+                user_id=uid,
+                action="menu_renew_retry",
+            )
 
+    if not result.ok:
+        await wait_msg.delete()
+        await cb.message.answer(
+            result.error,
+            reply_markup=await _kb(uid),
+        )
+        return
+
+    menu_text = result.text
     await save_menu(uid, calories, protein_g, fat_g, carbs_g, menu_text)
     await log_growth_event(uid, "menu_done", {"source": "renew", "calories": calories})
 
@@ -1239,13 +1279,8 @@ async def renew_menu(cb: CallbackQuery):
         show_challenge_continue=show_challenge_continue,
     )
 
-    if len(full_text) <= 4096:
-        await cb.message.answer(full_text, parse_mode="HTML")
-    else:
-        chunks = [full_text[i : i + 4096] for i in range(0, len(full_text), 4096)]
-        for i, chunk in enumerate(chunks):
-            pm = "HTML" if i == 0 else None
-            await cb.message.answer(chunk, parse_mode=pm)
+    await cb.message.answer(header, parse_mode="HTML")
+    await answer_llm_html(cb.message, menu_text)
     await cb.message.answer("✅ Новое меню готово. Что дальше?", reply_markup=kb)
     if show_challenge_continue:
         await cb.message.answer(
@@ -1329,8 +1364,27 @@ async def download_menu(cb: CallbackQuery):
 
 # ── Рецепт блюда ────────────────────────────────────────────────
 
+@router.callback_query(F.data == "menu:recipe_locked")
+async def recipe_locked(cb: CallbackQuery):
+    await log_growth_event(cb.from_user.id, "recipe_open", {"locked": True})
+    await cb.answer()
+    await cb.message.answer(
+        "🔒 Рецепты блюд доступны на тарифе «Стандарт» и выше.\n"
+        "Откройте тарифы, чтобы подключить доступ.",
+        reply_markup=kb_locked_offer(),
+    )
+
+
 @router.callback_query(F.data == "menu:recipe")
 async def ask_recipe(cb: CallbackQuery, state: FSMContext):
+    if not await can_recipe(cb.from_user.id):
+        await log_growth_event(cb.from_user.id, "recipe_open", {"locked": True})
+        await cb.answer("Рецепты доступны по подписке", show_alert=True)
+        await cb.message.answer(
+            "🔒 Рецепты блюд доступны на тарифе «Стандарт» и выше.",
+            reply_markup=kb_locked_offer(),
+        )
+        return
     await log_growth_event(cb.from_user.id, "recipe_open")
     await state.set_state(RecipeForm.dish_name)
     await cb.message.answer(
@@ -1348,9 +1402,22 @@ async def ask_recipe(cb: CallbackQuery, state: FSMContext):
 
 @router.message(RecipeForm.dish_name)
 async def generate_recipe(m: Message, state: FSMContext):
+    if not await can_recipe(m.from_user.id):
+        await state.clear()
+        await m.answer(
+            "🔒 Рецепты блюд доступны на тарифе «Стандарт» и выше.",
+            reply_markup=kb_locked_offer(),
+        )
+        return
+
     dish = m.text.strip() if m.text else ""
     if not dish:
         await m.answer("Введите название блюда.")
+        return
+    if len(dish) > MAX_DISH_NAME_LEN:
+        await m.answer(
+            f"Слишком длинное название. Сократите до {MAX_DISH_NAME_LEN} символов."
+        )
         return
 
     await state.clear()
@@ -1365,7 +1432,7 @@ async def generate_recipe(m: Message, state: FSMContext):
             labels = [RESTRICTION_LABELS.get(r, r) for r in restrictions]
             restrictions_hint = f"\nУ пользователя ограничения: {', '.join(labels)}. Учтите их в рецепте."
 
-    recipe = await chat_completion(
+    result = await chat_completion(
         system=RECIPE_SYSTEM,
         user=f"Рецепт блюда: {dish}{restrictions_hint}",
         user_id=m.from_user.id, action="recipe",
@@ -1373,18 +1440,16 @@ async def generate_recipe(m: Message, state: FSMContext):
 
     await wait_msg.delete()
 
+    if not result.ok:
+        await m.answer(result.error, reply_markup=await _kb(m.from_user.id))
+        return
+
+    recipe = result.text
     await state.update_data(last_recipe=recipe, last_recipe_dish=dish)
 
     standard = await has_standard_access(m.from_user.id)
     kb = kb_after_recipe(has_premium=standard)
-
-    if len(recipe) <= 4096:
-        await m.answer(recipe, parse_mode="HTML", reply_markup=kb)
-    else:
-        chunks = [recipe[i : i + 4096] for i in range(0, len(recipe), 4096)]
-        for i, chunk in enumerate(chunks):
-            markup = kb if i == len(chunks) - 1 else None
-            await m.answer(chunk, parse_mode="HTML", reply_markup=markup)
+    await answer_llm_html(m, recipe, reply_markup=kb)
 
 
 @router.callback_query(F.data == "recipe:download")

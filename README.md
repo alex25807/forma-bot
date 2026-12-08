@@ -92,7 +92,7 @@ deploy/
 | `BOT_TOKEN` | Токен Telegram-бота от @BotFather |
 | `OPENAI_API_KEY` | Ключ OpenAI API |
 | `ADMIN_ID` | Telegram ID администратора |
-| `VIP_CODE` | Промокод для VIP-доступа (по умолчанию `FORMA2026`) |
+| `VIP_CODE` | Секретный промокод VIP. Пустой по умолчанию — без кода в `.env` инвайт выключен |
 | `PAYMENT_PROVIDER_TOKEN` | Токен платёжного провайдера (ЮKassa) |
 | `STANDARD_PRICE` | Цена Стандарт в копейках (по умолчанию `29900` = 299₽) |
 | `PREMIUM_PRICE` | Цена Премиум в копейках (по умолчанию `49900` = 499₽) |

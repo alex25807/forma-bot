@@ -19,6 +19,8 @@ from app.keyboards import (
 from app.states import DailyForm, WeightForm, ReviewForm
 from app import texts
 from app.services.llm import chat_completion, vision_completion
+from app.services.access import can_export, can_show_renew_menu
+from app.services.telegram_text import answer_llm_html
 from app.services.database import (
     a_is_subscribed as is_subscribed,
     a_is_whitelisted as is_whitelisted,
@@ -42,7 +44,6 @@ from app.services.database import (
 )
 from app.services.charts import generate_weight_chart
 from app.services.export import generate_history_xlsx
-from app.services.access import can_export
 from app.services.database import a_has_premium_access as has_premium_access
 from app.prompts import DAILY_REVIEW_SYSTEM, PHOTO_ANALYSIS_SYSTEM
 
@@ -60,11 +61,8 @@ async def _kb(user_id: int):
     has_profile = profile is not None
     plan = await get_user_plan(user_id)
     days = await days_since_last_menu(user_id)
-    can_renew = (
-        has_profile
-        and (sub or plan != "free")
-        and days is not None
-        and days >= MENU_PERIOD
+    can_renew = can_show_renew_menu(
+        plan=plan, has_profile=has_profile, days_since=days, period=MENU_PERIOD
     )
     newbie = await is_newbie_mode(user_id)
     return kb_start(sub, has_profile, can_renew, plan=plan, newbie_mode=newbie)
@@ -181,16 +179,19 @@ async def process_food_log(m: Message, state: FSMContext):
 
     wait_msg = await m.answer("⏳ Анализирую...")
 
-    review = await chat_completion(
+    result = await chat_completion(
         system=DAILY_REVIEW_SYSTEM,
         user=m.text,
         user_id=m.from_user.id, action="food_review",
     )
 
-    await save_food_log(m.from_user.id, m.text, review)
-
     await wait_msg.delete()
-    await m.answer(review, parse_mode="HTML")
+    if not result.ok:
+        await m.answer(result.error, reply_markup=await _kb(m.from_user.id))
+        return
+
+    await save_food_log(m.from_user.id, m.text, result.text)
+    await answer_llm_html(m, result.text)
     await m.answer(
         "━━━━━━━━━━━━━━━━━━━━━\n"
         "       <b>F O R M A</b>\n"
@@ -533,7 +534,10 @@ async def analyze_photo(m: Message, state: FSMContext):
     )
 
     await wait_msg.delete()
-    await m.answer(result, parse_mode="HTML", reply_markup=await _kb(uid))
+    if not result.ok:
+        await m.answer(result.error, reply_markup=await _kb(uid))
+        return
+    await answer_llm_html(m, result.text, reply_markup=await _kb(uid))
 
 
 @router.message(PhotoForm.waiting)

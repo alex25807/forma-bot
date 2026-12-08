@@ -3,6 +3,7 @@ from aiogram.filters import CommandStart
 from aiogram.types import Message, CallbackQuery
 
 from app.keyboards import kb_start, kb_consent, kb_quick_start, kb_story_teaser, remove_kb
+from app.services.access import can_show_renew_menu
 from app.stories import TEASER_TEXT
 from app.services.database import (
     a_add_subscriber as add_subscriber,
@@ -28,11 +29,8 @@ async def _kb(user_id: int):
     has_profile = profile is not None
     plan = await get_user_plan(user_id)
     days = await days_since_last_menu(user_id)
-    can_renew = (
-        has_profile
-        and (sub or plan != "free")
-        and days is not None
-        and days >= MENU_PERIOD
+    can_renew = can_show_renew_menu(
+        plan=plan, has_profile=has_profile, days_since=days, period=MENU_PERIOD
     )
     newbie = await is_newbie_mode(user_id)
     return kb_start(sub, has_profile, can_renew, plan=plan, newbie_mode=newbie)
@@ -256,7 +254,9 @@ async def subscribe(cb: CallbackQuery):
     has_profile = profile is not None
     plan = await get_user_plan(cb.from_user.id)
     days = await days_since_last_menu(cb.from_user.id)
-    can_renew = has_profile and days is not None and days >= MENU_PERIOD
+    can_renew = can_show_renew_menu(
+        plan=plan, has_profile=has_profile, days_since=days, period=MENU_PERIOD
+    )
     newbie = await is_newbie_mode(cb.from_user.id)
     kb = kb_start(
         subscribed=True,

@@ -9,6 +9,8 @@ from aiogram.fsm.context import FSMContext
 from app.states import FitnessForm
 from app.keyboards import kb_fitness_level, kb_fitness_done, kb_start
 from app.services.llm import chat_completion
+from app.services.access import can_show_renew_menu
+from app.services.telegram_text import answer_llm_html
 from app.services.database import (
     a_get_profile as get_profile,
     a_get_fitness_level as get_fitness_level,
@@ -55,11 +57,8 @@ async def _kb(user_id: int):
     has_profile = profile is not None
     plan = await get_user_plan(user_id)
     days = await days_since_last_menu(user_id)
-    can_renew = (
-        has_profile
-        and (sub or plan != "free")
-        and days is not None
-        and days >= MENU_PERIOD
+    can_renew = can_show_renew_menu(
+        plan=plan, has_profile=has_profile, days_since=days, period=MENU_PERIOD
     )
     newbie = await is_newbie_mode(user_id)
     return kb_start(sub, has_profile, can_renew, plan=plan, newbie_mode=newbie)
@@ -100,9 +99,9 @@ async def fitness_start(cb: CallbackQuery, state: FSMContext):
                 reply_markup=await _kb(uid),
             )
         else:
-            await cb.message.answer(
+            await answer_llm_html(
+                cb.message,
                 today["exercises"],
-                parse_mode="HTML",
                 reply_markup=kb_fitness_done(),
             )
         await cb.answer()
@@ -171,17 +170,20 @@ async def _generate_exercises(msg: Message, uid: int, profile: dict, level: str)
         f"Составьте новый разнообразный комплекс на сегодня."
     )
 
-    exercises = await chat_completion(
+    result = await chat_completion(
         system=FITNESS_SYSTEM,
         user=user_prompt,
         user_id=uid,
         action="fitness",
     )
 
-    await save_fitness_log(uid, exercises)
     await wait_msg.delete()
+    if not result.ok:
+        await msg.answer(result.error, reply_markup=await _kb(uid))
+        return
 
-    await msg.answer(exercises, parse_mode="HTML", reply_markup=kb_fitness_done())
+    await save_fitness_log(uid, result.text)
+    await answer_llm_html(msg, result.text, reply_markup=kb_fitness_done())
 
 
 @router.callback_query(F.data == "fit:done")

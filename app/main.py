@@ -85,7 +85,7 @@ async def main():
     # and leaves the user charged without a subscription.
     await bot.delete_webhook(drop_pending_updates=False)
     logger.info("Webhook cleared, starting polling (pending updates kept)")
-    await dp.start_polling(bot, handle_signals=False)
+    await dp.start_polling(bot, handle_signals=True)
 
 
 if __name__ == "__main__":
