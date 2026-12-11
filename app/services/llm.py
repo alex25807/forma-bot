@@ -1,5 +1,10 @@
+"""OpenAI chat/vision calls. Failures are Result.ok=False — never look like content."""
+
+from __future__ import annotations
+
 import base64
 import logging
+from dataclasses import dataclass
 
 import httpx
 
@@ -14,6 +19,42 @@ MODEL_PRICING = {
     "gpt-4o": {"input": 2.50 / 1_000_000, "output": 10.00 / 1_000_000},
 }
 
+USER_ERROR_UNAVAILABLE = "Сервис временно недоступен. Попробуйте позже."
+USER_ERROR_HTTP = "Ошибка при обращении к сервису. Попробуйте позже."
+USER_ERROR_UNEXPECTED = "Произошла непредвиденная ошибка. Попробуйте позже."
+
+LLM_FAILURE_MARKERS = (
+    USER_ERROR_UNAVAILABLE,
+    USER_ERROR_HTTP,
+    USER_ERROR_UNEXPECTED,
+)
+
+
+@dataclass(frozen=True)
+class LLMResult:
+    ok: bool
+    text: str = ""
+    error: str = ""
+
+    @property
+    def message(self) -> str:
+        return self.text if self.ok else self.error
+
+
+def is_llm_failure_text(text: str | None) -> bool:
+    """True for stub strings that used to be saved as fake menus."""
+    blob = (text or "").strip()
+    if not blob:
+        return True
+    return any(blob.startswith(marker) or marker in blob[:120] for marker in LLM_FAILURE_MARKERS)
+
+
+def is_usable_menu_text(text: str | None) -> bool:
+    blob = (text or "").strip()
+    if not blob:
+        return False
+    return not is_llm_failure_text(blob)
+
 
 async def chat_completion(
     system: str,
@@ -22,7 +63,7 @@ async def chat_completion(
     temperature: float = 0.4,
     user_id: int = 0,
     action: str = "chat",
-) -> str:
+) -> LLMResult:
     headers = {"Authorization": f"Bearer {settings.OPENAI_API_KEY}"}
     payload = {
         "model": model,
@@ -38,7 +79,9 @@ async def chat_completion(
             r.raise_for_status()
             data = r.json()
 
-            content = data["choices"][0]["message"]["content"]
+            content = (data["choices"][0]["message"]["content"] or "").strip()
+            if not content:
+                return LLMResult(ok=False, error=USER_ERROR_UNEXPECTED)
 
             usage = data.get("usage", {})
             tokens_in = usage.get("prompt_tokens", 0)
@@ -54,16 +97,16 @@ async def chat_completion(
                 except Exception:
                     logger.warning("Failed to log API usage", exc_info=True)
 
-            return content
+            return LLMResult(ok=True, text=content)
     except httpx.TimeoutException:
         logger.error("OpenAI request timed out")
-        return "Сервис временно недоступен. Попробуйте позже."
+        return LLMResult(ok=False, error=USER_ERROR_UNAVAILABLE)
     except httpx.HTTPStatusError as e:
         logger.error("OpenAI HTTP error %s: %s", e.response.status_code, e.response.text[:200])
-        return "Ошибка при обращении к сервису. Попробуйте позже."
+        return LLMResult(ok=False, error=USER_ERROR_HTTP)
     except Exception as e:
         logger.exception("Unexpected LLM error: %s", e)
-        return "Произошла непредвиденная ошибка. Попробуйте позже."
+        return LLMResult(ok=False, error=USER_ERROR_UNEXPECTED)
 
 
 async def vision_completion(
@@ -73,7 +116,7 @@ async def vision_completion(
     model: str = "gpt-4o",
     user_id: int = 0,
     action: str = "photo_analysis",
-) -> str:
+) -> LLMResult:
     """Send an image to GPT-4o vision for analysis."""
     b64 = base64.b64encode(image_bytes).decode()
     user_content = [
@@ -98,7 +141,9 @@ async def vision_completion(
             r.raise_for_status()
             data = r.json()
 
-            content = data["choices"][0]["message"]["content"]
+            content = (data["choices"][0]["message"]["content"] or "").strip()
+            if not content:
+                return LLMResult(ok=False, error=USER_ERROR_UNEXPECTED)
 
             usage = data.get("usage", {})
             tokens_in = usage.get("prompt_tokens", 0)
@@ -114,13 +159,13 @@ async def vision_completion(
                 except Exception:
                     logger.warning("Failed to log API usage", exc_info=True)
 
-            return content
+            return LLMResult(ok=True, text=content)
     except httpx.TimeoutException:
         logger.error("Vision request timed out")
-        return "Сервис временно недоступен. Попробуйте позже."
+        return LLMResult(ok=False, error=USER_ERROR_UNAVAILABLE)
     except httpx.HTTPStatusError as e:
         logger.error("Vision HTTP error %s: %s", e.response.status_code, e.response.text[:200])
-        return "Ошибка при обращении к сервису. Попробуйте позже."
+        return LLMResult(ok=False, error=USER_ERROR_HTTP)
     except Exception as e:
         logger.exception("Unexpected vision error: %s", e)
-        return "Произошла непредвиденная ошибка. Попробуйте позже."
+        return LLMResult(ok=False, error=USER_ERROR_UNEXPECTED)

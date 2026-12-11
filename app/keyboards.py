@@ -340,7 +340,10 @@ def kb_after_menu(
     """Keyboard shown right after menu generation."""
     rows = [
         [InlineKeyboardButton(text="🎯 Продолжить челлендж", callback_data="main:challenge")] if show_challenge_continue else None,
-        [InlineKeyboardButton(text="👨‍🍳 Получить рецепт", callback_data="menu:recipe")],
+        [InlineKeyboardButton(
+            text="👨‍🍳 Получить рецепт" if has_standard_access else "🔒 Рецепт (подписка)",
+            callback_data="menu:recipe" if has_standard_access else "menu:recipe_locked",
+        )],
         [InlineKeyboardButton(text="📝 Разобрать день", callback_data="main:review")],
     ]
     rows = [r for r in rows if r is not None]

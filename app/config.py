@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     WEBHOOK_HOST: str = ""
     OPENAI_API_KEY: str = ""
     ADMIN_ID: int = 0
-    VIP_CODE: str = "FORMA2026"
+    VIP_CODE: str = ""
     PAYMENT_PROVIDER_TOKEN: str = ""
     STANDARD_PRICE: int = 29900
     PREMIUM_PRICE: int = 49900

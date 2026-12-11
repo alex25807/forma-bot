@@ -3,7 +3,7 @@
 import logging
 
 from aiogram import Router, F
-from aiogram.filters import Command
+from aiogram.filters import Command, Filter
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
 from app.config import settings
@@ -170,9 +170,16 @@ async def remove_vip(m: Message):
 
 # ── VIP-код (инвайт) — пользователь вводит код и получает доступ ─
 
-@router.message(F.text == settings.VIP_CODE)
+class VipCodeFilter(Filter):
+    async def __call__(self, message: Message) -> bool:
+        code = (settings.VIP_CODE or "").strip()
+        return bool(code) and message.text == code
+
+
+@router.message(VipCodeFilter())
 async def redeem_vip_code(m: Message):
-    if settings.VIP_CODE == "":
+    code = (settings.VIP_CODE or "").strip()
+    if not code:
         return
 
     uid = m.from_user.id

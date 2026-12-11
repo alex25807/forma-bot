@@ -5,8 +5,10 @@ from aiogram.types import CallbackQuery, Message, InlineKeyboardMarkup, InlineKe
 from aiogram.fsm.context import FSMContext
 
 from app.keyboards import kb_start, kb_gender
+from app.services.access import can_show_renew_menu
 from app.states import CalcForm, ChallengeForm
 from app.services.challenge_gates import has_required_menu, missing_menu_alert
+from app.services.llm import is_usable_menu_text
 from app.services.database import (
     a_is_subscribed as is_subscribed,
     a_get_profile as get_profile,
@@ -54,11 +56,8 @@ async def _kb(user_id: int):
     has_profile = profile is not None
     plan = await get_user_plan(user_id)
     days = await days_since_last_menu(user_id)
-    can_renew = (
-        has_profile
-        and (sub or plan != "free")
-        and days is not None
-        and days >= MENU_PERIOD
+    can_renew = can_show_renew_menu(
+        plan=plan, has_profile=has_profile, days_since=days, period=MENU_PERIOD
     )
     newbie = await is_newbie_mode(user_id)
     return kb_start(sub, has_profile, can_renew, plan=plan, newbie_mode=newbie)
@@ -67,7 +66,9 @@ async def _kb(user_id: int):
 async def _has_menu_for_step(uid: int, step: str, step_updated_at: str | None) -> bool:
     last = await get_last_menu(uid)
     created = last["created_at"] if last else None
-    return has_required_menu(step, created, step_updated_at)
+    if not has_required_menu(step, created, step_updated_at):
+        return False
+    return is_usable_menu_text((last or {}).get("menu_text"))
 
 
 async def _require_step(cb: CallbackQuery, expected_step: str) -> dict | None:
