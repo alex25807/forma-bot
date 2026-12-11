@@ -320,14 +320,7 @@ async def edit_restart(cb: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data == "main:calc")
 async def calc_start(cb: CallbackQuery, state: FSMContext):
-    if not await can_generate_menu(cb.from_user.id):
-        await cb.answer()
-        await cb.message.edit_text(
-            "🔒 Бесплатно доступно одно меню на 3 дня.\n"
-            "Обновление меню — на тарифе «Стандарт» и выше.",
-            reply_markup=kb_locked_offer(),
-        )
-        return
+    # Quota is for generating a menu, not for recalculating KBJU / editing the profile.
     await state.set_state(CalcForm.gender)
     await cb.message.edit_text(
         "📊 <b>Расчёт ориентира</b>\n\n"
@@ -1059,12 +1052,7 @@ async def generate_menu(cb: CallbackQuery, state: FSMContext):
         fitness_locked=(not standard) and is_low_activity,
         show_challenge_continue=show_challenge_continue,
     )
-    if len(menu_text) <= 4096:
-        await cb.message.answer(menu_text)
-    else:
-        chunks = [menu_text[i : i + 4096] for i in range(0, len(menu_text), 4096)]
-        for chunk in chunks:
-            await cb.message.answer(chunk)
+    await answer_llm_html(cb.message, menu_text)
     await cb.message.answer("✅ Меню готово. Что дальше?", reply_markup=kb)
     if show_challenge_continue:
         await cb.message.answer(

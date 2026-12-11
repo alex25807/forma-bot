@@ -1,9 +1,11 @@
+import inspect
 import os
 import tempfile
 import unittest
 from pathlib import Path
 
 from app.config import Settings
+from app.handlers import calc as calc_handlers
 from app.keyboards import kb_after_menu
 from app.services.access import can_generate_menu, can_show_renew_menu
 from app.services.llm import (
@@ -70,6 +72,14 @@ class TelegramChunkTests(unittest.TestCase):
 class VipConfigTests(unittest.TestCase):
     def test_default_vip_code_is_empty(self):
         self.assertEqual(Settings.model_fields["VIP_CODE"].default, "")
+
+
+class CalcHandlerPolicyTests(unittest.TestCase):
+    def test_questionnaire_is_not_gated_by_menu_quota(self):
+        start_src = inspect.getsource(calc_handlers.calc_start)
+        gen_src = inspect.getsource(calc_handlers.generate_menu)
+        self.assertNotIn("can_generate_menu", start_src)
+        self.assertIn("can_generate_menu", gen_src)
 
 
 class MenuQuotaTests(unittest.IsolatedAsyncioTestCase):
