@@ -1,13 +1,12 @@
 """D1-D3 onboarding challenge flow with soft upsell."""
 
-from datetime import datetime
-
 from aiogram import Router, F
 from aiogram.types import CallbackQuery, Message, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.fsm.context import FSMContext
 
 from app.keyboards import kb_start, kb_gender
 from app.states import CalcForm, ChallengeForm
+from app.services.challenge_gates import has_required_menu, missing_menu_alert
 from app.services.database import (
     a_is_subscribed as is_subscribed,
     a_get_profile as get_profile,
@@ -65,17 +64,10 @@ async def _kb(user_id: int):
     return kb_start(sub, has_profile, can_renew, plan=plan, newbie_mode=newbie)
 
 
-async def _has_fresh_menu_since(uid: int, since_iso: str | None) -> bool:
-    """Check menu exists and was generated after current day-step started."""
+async def _has_menu_for_step(uid: int, step: str, step_updated_at: str | None) -> bool:
     last = await get_last_menu(uid)
-    if not last:
-        return False
-    if not since_iso:
-        return True
-    try:
-        return datetime.fromisoformat(last["created_at"]) >= datetime.fromisoformat(since_iso)
-    except Exception:
-        return True
+    created = last["created_at"] if last else None
+    return has_required_menu(step, created, step_updated_at)
 
 
 async def _require_step(cb: CallbackQuery, expected_step: str) -> dict | None:
@@ -116,6 +108,7 @@ def _step_kb(step: str, uid: int, standard: bool = False, premium: bool = False)
         ])
     if step == "d2_menu_pending":
         rows = [
+            [InlineKeyboardButton(text="📋 Посмотреть меню", callback_data="ch:show_menu")],
             [InlineKeyboardButton(text="⚖️ Обновить вес", callback_data="main:weight")],
             [InlineKeyboardButton(text="✅ Отметить: День 2 выполнен", callback_data="ch:d2:menu_done")],
         ]
@@ -130,6 +123,7 @@ def _step_kb(step: str, uid: int, standard: bool = False, premium: bool = False)
         ])
     if step == "d3_menu_pending":
         rows = [
+            [InlineKeyboardButton(text="📋 Посмотреть меню", callback_data="ch:show_menu")],
             [InlineKeyboardButton(text="⚖️ Обновить вес", callback_data="main:weight")],
         ]
         if premium:
@@ -181,8 +175,8 @@ async def _render_step(msg: Message, uid: int, step: str, edit: bool = True):
     elif step == "d2_menu_pending":
         text = _progress(step) + (
             "🌞 <b>День 2 — стабилизация</b>\n\n"
-            "Задача дня — удержать ритм.\n"
-            "Ничего «усиливать» не нужно — важно продолжать.\n\n"
+            "Задача дня — удержать ритм по уже выданному меню на 3 дня.\n"
+            "Новое меню получать не нужно.\n\n"
             "Когда день прожит по меню — нажми:\n"
             "«✅ Отметить: День 2 выполнен»."
         )
@@ -197,8 +191,9 @@ async def _render_step(msg: Message, uid: int, step: str, edit: bool = True):
     elif step == "d3_menu_pending":
         text = _progress(step) + (
             "🎯 <b>День 3 — закрепление</b>\n\n"
-            "Финальный день. Твоя цель — закрыть цикл\n"
-            "и почувствовать: «я могу держать ритм»."
+            "Финальный день по тому же меню на 3 дня.\n"
+            "Твоя цель — закрыть цикл и почувствовать:\n"
+            "«я могу держать ритм»."
         )
         if premium:
             text += "\n\nМожно отправить фото еды — оценю КБЖУ по фото и дам короткую корректировку."
@@ -249,6 +244,21 @@ async def open_challenge(cb: CallbackQuery):
     await cb.answer()
 
 
+@router.callback_query(F.data == "ch:show_menu")
+async def show_challenge_menu(cb: CallbackQuery):
+    last = await get_last_menu(cb.from_user.id)
+    if not last or not last.get("menu_text"):
+        await cb.answer("Меню ещё нет — получите его на Дне 1.", show_alert=True)
+        return
+    await cb.answer()
+    menu_text = last["menu_text"]
+    if len(menu_text) <= 4096:
+        await cb.message.answer(menu_text)
+    else:
+        for i in range(0, len(menu_text), 4096):
+            await cb.message.answer(menu_text[i : i + 4096])
+
+
 @router.callback_query(F.data == "ch:restart")
 async def restart_challenge(cb: CallbackQuery):
     await reset_challenge(cb.from_user.id)
@@ -277,8 +287,8 @@ async def d1_menu_done(cb: CallbackQuery):
     st = await _require_step(cb, "d1_menu_pending")
     if not st:
         return
-    if not await _has_fresh_menu_since(cb.from_user.id, st.get("updated_at")):
-        await cb.answer("Сначала получите меню на 3 дня для текущего шага 📋", show_alert=True)
+    if not await _has_menu_for_step(cb.from_user.id, "d1_menu_pending", st.get("updated_at")):
+        await cb.answer(missing_menu_alert("d1_menu_pending"), show_alert=True)
         return
     await set_challenge_step(cb.from_user.id, "d1_evening", active=True)
     await log_growth_event(cb.from_user.id, "challenge_d1_menu_day_done")
@@ -405,8 +415,8 @@ async def d2_menu_done(cb: CallbackQuery):
     st = await _require_step(cb, "d2_menu_pending")
     if not st:
         return
-    if not await _has_fresh_menu_since(cb.from_user.id, st.get("updated_at")):
-        await cb.answer("Сначала получите меню на 3 дня для текущего шага 📋", show_alert=True)
+    if not await _has_menu_for_step(cb.from_user.id, "d2_menu_pending", st.get("updated_at")):
+        await cb.answer(missing_menu_alert("d2_menu_pending"), show_alert=True)
         return
     await set_challenge_step(cb.from_user.id, "d2_evening", active=True)
     await log_growth_event(cb.from_user.id, "challenge_d2_menu_day_done")
@@ -507,8 +517,8 @@ async def d3_menu_done(cb: CallbackQuery):
     st = await _require_step(cb, "d3_menu_pending")
     if not st:
         return
-    if not await _has_fresh_menu_since(cb.from_user.id, st.get("updated_at")):
-        await cb.answer("Сначала получите меню на 3 дня для текущего шага 📋", show_alert=True)
+    if not await _has_menu_for_step(cb.from_user.id, "d3_menu_pending", st.get("updated_at")):
+        await cb.answer(missing_menu_alert("d3_menu_pending"), show_alert=True)
         return
     await set_challenge_step(cb.from_user.id, "d3_evening", active=True)
     await log_growth_event(cb.from_user.id, "challenge_d3_menu_day_done")

@@ -4,16 +4,15 @@ import sqlite3
 import logging
 from datetime import datetime, date, timedelta
 from functools import partial
-from pathlib import Path
+from app.services.storage_path import get_db_path
 
 logger = logging.getLogger(__name__)
 
-DB_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "forma.db"
-
 
 def _conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, isolation_level=None, timeout=30)
+    db_path = get_db_path()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path, isolation_level=None, timeout=30)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=5000")
     return conn
@@ -158,6 +157,33 @@ def init_db():
             active       INTEGER NOT NULL DEFAULT 1,
             started_at   TEXT NOT NULL,
             updated_at   TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS payments (
+            id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id               INTEGER NOT NULL,
+            telegram_charge_id    TEXT NOT NULL UNIQUE,
+            provider_charge_id    TEXT,
+            paid_plan             TEXT NOT NULL,
+            plan                  TEXT NOT NULL,
+            days                  INTEGER NOT NULL,
+            amount                INTEGER NOT NULL,
+            currency              TEXT NOT NULL,
+            payload               TEXT,
+            expires_at            TEXT NOT NULL,
+            created_at            TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS fsm_storage (
+            bot_id                  INTEGER NOT NULL,
+            chat_id                 INTEGER NOT NULL,
+            user_id                 INTEGER NOT NULL,
+            thread_id               INTEGER NOT NULL DEFAULT 0,
+            business_connection_id  TEXT NOT NULL DEFAULT '',
+            destiny                 TEXT NOT NULL DEFAULT 'default',
+            state                   TEXT,
+            data                    TEXT NOT NULL DEFAULT '{}',
+            PRIMARY KEY (bot_id, chat_id, user_id, thread_id, business_connection_id, destiny)
         );
     """)
     # Migrations
@@ -459,6 +485,80 @@ def set_subscription(user_id: int, plan: str, expires_at: str | None = None):
         (user_id, plan, expires_at, datetime.now().isoformat()),
     )
     conn.close()
+
+
+def apply_processed_payment(
+    user_id: int,
+    telegram_charge_id: str,
+    provider_charge_id: str | None,
+    paid_plan: str,
+    days: int,
+    amount: int,
+    currency: str,
+    payload: str,
+) -> dict:
+    """
+    Activate a paid plan idempotently.
+
+    The first call stores the computed expiry keyed by telegram_charge_id.
+    A retry with the same charge id reapplies that same expiry — it does not
+    add another 30 days.
+    """
+    from app.services.billing import compute_next_subscription
+
+    conn = _conn()
+    existing = conn.execute(
+        """
+        SELECT plan, expires_at FROM payments
+        WHERE telegram_charge_id = ?
+        """,
+        (telegram_charge_id,),
+    ).fetchone()
+    if existing:
+        plan, expires_at = existing[0], existing[1]
+        conn.close()
+        set_subscription(user_id, plan, expires_at)
+        return {"duplicate": True, "plan": plan, "expires_at": expires_at}
+    conn.close()
+
+    current = get_subscription(user_id)
+    plan, expires_at = compute_next_subscription(current, paid_plan, days)
+    conn = _conn()
+    try:
+        conn.execute(
+            """
+            INSERT INTO payments (
+                user_id, telegram_charge_id, provider_charge_id,
+                paid_plan, plan, days, amount, currency, payload,
+                expires_at, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                telegram_charge_id,
+                provider_charge_id,
+                paid_plan,
+                plan,
+                days,
+                amount,
+                currency,
+                payload,
+                expires_at,
+                datetime.now().isoformat(),
+            ),
+        )
+    except sqlite3.IntegrityError:
+        row = conn.execute(
+            "SELECT plan, expires_at FROM payments WHERE telegram_charge_id = ?",
+            (telegram_charge_id,),
+        ).fetchone()
+        conn.close()
+        plan, expires_at = row[0], row[1]
+        set_subscription(user_id, plan, expires_at)
+        return {"duplicate": True, "plan": plan, "expires_at": expires_at}
+    conn.close()
+    set_subscription(user_id, plan, expires_at)
+    return {"duplicate": False, "plan": plan, "expires_at": expires_at}
 
 
 def get_subscription(user_id: int) -> dict | None:
@@ -809,7 +909,7 @@ def delete_user_data(user_id: int):
     for table in ("profiles", "weight_log", "daily_log", "menu_log",
                   "subscribers", "subscriptions", "whitelist", "reviews",
                   "consent", "api_usage", "fitness_log", "growth_events",
-                  "challenge_state"):
+                  "challenge_state", "payments", "fsm_storage"):
         conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
     conn.close()
 
@@ -1025,6 +1125,9 @@ async def a_days_since_last_menu(user_id):
 
 async def a_set_subscription(user_id, plan, expires_at=None):
     return await arun(set_subscription, user_id, plan, expires_at)
+
+async def a_apply_processed_payment(**kwargs):
+    return await arun(apply_processed_payment, **kwargs)
 
 async def a_get_subscription(user_id):
     return await arun(get_subscription, user_id)

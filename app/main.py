@@ -11,6 +11,7 @@ from aiogram.exceptions import (
 
 from app.bot import bot, dp
 from app.config import settings
+from app.services.storage_path import get_db_path, missing_persistent_storage
 
 logging.basicConfig(
     level=logging.INFO,
@@ -43,6 +44,14 @@ async def main():
             "BOT_TOKEN пустой. Задайте переменную BOT_TOKEN в Railway (Variables) или в .env."
         )
         raise SystemExit(1)
+    if missing_persistent_storage():
+        logger.error(
+            "Railway без Volume: SQLite на эфемерном диске, редеплой сотрёт профили и оплаты. "
+            "Добавьте Volume в сервис и задайте DATABASE_PATH (например /data/forma.db) "
+            "или смонтируйте том в /data."
+        )
+        raise SystemExit(1)
+    logger.info("SQLite database: %s", get_db_path())
     await run_health_server()
     try:
         me = await bot.get_me()
@@ -70,7 +79,10 @@ async def main():
     except TelegramAPIError as e:
         logger.error("Ошибка Telegram API при getMe: %s", e)
         raise SystemExit(1) from e
-    await bot.delete_webhook(drop_pending_updates=True)
+    # Keep pending updates: dropping them on restart loses successful_payment
+    # and leaves the user charged without a subscription.
+    await bot.delete_webhook(drop_pending_updates=False)
+    logger.info("Webhook cleared, starting polling (pending updates kept)")
     await dp.start_polling(bot, handle_signals=False)
 
 

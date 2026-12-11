@@ -37,6 +37,9 @@ class ConsentMiddleware(BaseMiddleware):
             if event.data in ALLOWED_CALLBACKS:
                 return await handler(event, data)
 
+        if isinstance(event, Message) and getattr(event, "successful_payment", None):
+            return await handler(event, data)
+
         if isinstance(event, Message) and event.text:
             cmd = event.text.split()[0].lower().split("@", 1)[0]
             if cmd in ALLOWED_COMMANDS:
