@@ -8,6 +8,7 @@ from app.handlers.admin import router as admin_router
 from app.handlers.payments import router as payments_router
 from app.handlers.fitness import router as fitness_router
 from app.handlers.challenge import router as challenge_router
+from app.handlers.stories import router as stories_router
 from app.middleware import ConsentMiddleware
 from app.services.fsm_storage import SQLiteFSMStorage
 
@@ -21,6 +22,7 @@ dp.include_router(admin_router)
 dp.include_router(payments_router)
 dp.include_router(fitness_router)
 dp.include_router(challenge_router)
+dp.include_router(stories_router)
 dp.include_router(daily_router)
 dp.include_router(calc_router)
 dp.include_router(start_router)

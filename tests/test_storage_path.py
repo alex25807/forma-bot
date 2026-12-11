@@ -72,6 +72,12 @@ class GetDbPathTests(unittest.TestCase):
         self.assertFalse(running_on_railway())
         self.assertFalse(missing_persistent_storage())
 
+    def test_timeweb_database_path_is_not_missing(self):
+        os.environ["DATABASE_PATH"] = "/var/lib/forma/forma.db"
+        self.assertFalse(running_on_railway())
+        self.assertFalse(missing_persistent_storage())
+        self.assertEqual(get_db_path(), Path("/var/lib/forma/forma.db"))
+
 
 class PaymentIdempotencyTests(unittest.TestCase):
     def setUp(self):

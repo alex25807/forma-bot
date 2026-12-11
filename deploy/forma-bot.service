@@ -1,0 +1,19 @@
+[Unit]
+Description=FORMA Telegram nutrition bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=forma
+Group=forma
+WorkingDirectory=/opt/forma-bot
+EnvironmentFile=/opt/forma-bot/.env
+Environment=DATABASE_PATH=/var/lib/forma/forma.db
+ExecStart=/opt/forma-bot/.venv/bin/python -m app.main
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

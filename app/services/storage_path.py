@@ -1,4 +1,9 @@
-"""Where SQLite lives. Railway's container disk is ephemeral unless a Volume is mounted."""
+"""Where SQLite lives.
+
+On Timeweb VDS set DATABASE_PATH=/var/lib/forma/forma.db — the disk is persistent.
+Railway's container disk is ephemeral unless a Volume is mounted; fail-fast is
+Railway-only so a VDS with an explicit path is not blocked.
+"""
 
 from __future__ import annotations
 

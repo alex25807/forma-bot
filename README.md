@@ -49,7 +49,7 @@
 - **SQLite** (WAL mode) — хранение данных
 - **matplotlib** — графики веса
 - **openpyxl** — экспорт в Excel
-- **aiohttp** — health-check сервер для Railway
+- **aiohttp** — health-check сервер (`/health`) для systemd / хоста
 - **Telegram Payments** (ЮKassa) — приём оплаты
 
 ## Структура проекта
@@ -61,14 +61,17 @@ app/
 ├── config.py            # Настройки (env-переменные)
 ├── states.py            # FSM-состояния
 ├── keyboards.py         # Все inline-клавиатуры
+├── stories.py           # Собирательные истории (карусель в боте)
 ├── prompts.py           # Системные промты для LLM
 ├── middleware.py         # Middleware согласия на обработку ПД
 ├── handlers/
 │   ├── start.py         # /start, информация, подписка
+│   ├── stories.py       # Карусель историй → челлендж
 │   ├── calc.py          # КБЖУ-калькулятор, меню, рецепты
 │   ├── daily.py         # Ежедневная поддержка, прогресс, фото-анализ
 │   ├── fitness.py       # Мягкий фитнес-модуль
 │   ├── payments.py      # Telegram Payments (тарифы, оплата)
+│   ├── challenge.py     # Мини-челлендж 3 дня
 │   └── admin.py         # Админ-команды, VIP, статистика
 └── services/
     ├── database.py      # SQLite: все таблицы и запросы
@@ -77,6 +80,9 @@ app/
     ├── access.py        # Контроль доступа по тарифам
     ├── charts.py        # Генерация графиков веса (matplotlib)
     └── export.py        # Экспорт истории в Excel
+deploy/
+├── forma-bot.service    # systemd unit для Timeweb VDS
+└── backup-db.sh         # ежедневная копия SQLite
 ```
 
 ## Переменные окружения
@@ -90,7 +96,7 @@ app/
 | `PAYMENT_PROVIDER_TOKEN` | Токен платёжного провайдера (ЮKassa) |
 | `STANDARD_PRICE` | Цена Стандарт в копейках (по умолчанию `29900` = 299₽) |
 | `PREMIUM_PRICE` | Цена Премиум в копейках (по умолчанию `49900` = 499₽) |
-| `DATABASE_PATH` | Путь к файлу SQLite (например `/data/forma.db`). На Railway обязателен Volume |
+| `DATABASE_PATH` | Путь к SQLite. На Timeweb: `/var/lib/forma/forma.db`. На Railway без Volume бот не стартует |
 | `DATA_DIR` | Каталог для `forma.db`, если `DATABASE_PATH` не задан |
 
 ## Команды администратора
@@ -111,14 +117,50 @@ app/
 | `/myid` | Узнать свой Telegram ID |
 | `/deletedata` | Удалить все персональные данные (152-ФЗ) |
 
-## Деплой на Railway
+## Деплой: Timeweb Cloud VDS
 
-1. Создать проект на [railway.app](https://railway.app)
-2. Подключить GitHub-репозиторий
-3. Добавить переменные окружения в разделе **Variables** сервиса
-4. **Volume (обязательно):** в сервисе добавьте Volume, смонтируйте в `/data`, задайте `DATABASE_PATH=/data/forma.db`. Без Volume редеплой стирает профили, согласия и оплаты. Бот на Railway без Volume не стартует.
-5. Railway автоматически подхватит `Procfile` и `runtime.txt`
-6. Бот запускается в polling-режиме с health-check сервером на `$PORT`. Рестарт не сбрасывает очередь Telegram (оплаты `successful_payment` не теряются).
+Railway больше не основной хостинг: абонентка идёт, пока сервис жив. Timeweb Cloud VDS можно **остановить снимком и удалить** — пока машины нет, абонентки нет. Снимок диска хранится отдельно и стоит копейки; его тоже можно удалить.
+
+Нужен именно **VDS/VPS**, не shared-хостинг (Beget «виртуальный хостинг» не держит вечный polling-процесс).
+
+Тариф: Ubuntu 22.04/24.04, **от 2 ГБ RAM** (matplotlib + OpenAI). Локация: **Амстердам**, если есть в кабинете. Из Москвы/СПб `api.telegram.org` часто недоступен.
+
+`Procfile` оставлен — Timeweb им не пользуется. Один `BOT_TOKEN`: **остановите Railway до** `systemctl start`, иначе `TelegramConflictError`.
+
+### Чеклист переезда
+
+1. Создать VDS (Амстердам, Ubuntu, ≥2 ГБ RAM).
+2. На сервере: `curl -I https://api.telegram.org`. Если таймаут — не ставьте бота в РФ без прокси, смените регион.
+3. Пользователь `forma`, каталог `/opt/forma-bot`, venv, `pip install -r requirements.txt`.
+4. `.env` только на сервере (`BOT_TOKEN`, `OPENAI_API_KEY`, ЮKassa, `ADMIN_ID`).
+5. `sudo mkdir -p /var/lib/forma/backup && sudo chown -R forma:forma /var/lib/forma`
+6. `DATABASE_PATH=/var/lib/forma/forma.db` — диск VDS постоянный, Volume Railway не нужен.
+7. Скопировать `deploy/forma-bot.service` в `/etc/systemd/system/`, `systemctl daemon-reload`.
+8. **Stop на Railway**, затем `systemctl enable --now forma-bot`.
+9. Проверить `curl http://127.0.0.1:8080/health` и `journalctl -u forma-bot -f`.
+10. Раз в сутки: `sudo cp /opt/forma-bot/deploy/backup-db.sh /etc/cron.daily/forma-backup && sudo chmod +x /etc/cron.daily/forma-backup` (без бэкапа удаление VDS = потеря оплат).
+
+Чтобы не платить, когда бот лежит: снимок диска → удалить VDS. Пока машина удалена, абонентки нет.
+
+### Команды на сервере
+
+```bash
+curl -I https://api.telegram.org
+sudo useradd --system --home /opt/forma-bot --shell /usr/sbin/nologin forma
+sudo mkdir -p /opt/forma-bot /var/lib/forma/backup
+# git clone / rsync кода в /opt/forma-bot
+cd /opt/forma-bot
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+sudo cp deploy/forma-bot.service /etc/systemd/system/
+# заполнить /opt/forma-bot/.env
+sudo chown -R forma:forma /opt/forma-bot /var/lib/forma
+# СНАЧАЛА остановить Railway с этим BOT_TOKEN
+sudo systemctl daemon-reload
+sudo systemctl enable --now forma-bot
+curl -s http://127.0.0.1:8080/health
+sudo journalctl -u forma-bot -n 50 --no-pager
+```
 
 ## Локальный запуск
 
@@ -131,7 +173,7 @@ python -m app.main
 ### Бот не отвечает локально
 
 1. **Сеть до Telegram** — бот ходит на `https://api.telegram.org`. Если в логе при старте ошибка подключения (на Windows часто `WinError 121`), проверьте интернет, файрвол, антивирус и **VPN** (доступ к Bot API из РФ может быть заблокирован).
-2. **Два процесса с одним токеном** — не запускайте бота одновременно на Railway и у себя на ПК с одним `BOT_TOKEN` (будет `TelegramConflictError`). Остановите один из вариантов.
+2. **Два процесса с одним токеном** — не запускайте бота одновременно на Timeweb, Railway и у себя на ПК с одним `BOT_TOKEN` (будет `TelegramConflictError`). Остановите лишние процессы.
 3. **Порт занят** — если `PORT` (по умолчанию 8080) занят, задайте другой: `set PORT=8090` (Windows) или `PORT=8090 python -m app.main`.
 
 ## Go-Live пакет (готовые тексты)
@@ -183,10 +225,13 @@ python -m app.main
 
 ### 4) Чек перед боевым запуском
 
-- В Railway заполнены `BOT_TOKEN`, `OPENAI_API_KEY`, `PAYMENT_PROVIDER_TOKEN`
+- На Timeweb заполнены `BOT_TOKEN`, `OPENAI_API_KEY`, `PAYMENT_PROVIDER_TOKEN`
 - Тарифы и цены заданы в `STANDARD_PRICE` / `PREMIUM_PRICE`
 - В `@BotFather` подключён платежный провайдер и выдан актуальный токен
-- На сервисе смонтирован Volume, `DATABASE_PATH` указывает на файл внутри тома
+- `DATABASE_PATH=/var/lib/forma/forma.db`, cron бэкапа в `/var/lib/forma/backup/`
+- Railway с этим токеном **остановлен** до `systemctl start`
+- `curl -I https://api.telegram.org` с VDS проходит; `/health` отвечает
+- `/start` после согласия показывает тизер сторис; «Это про меня» → карусель → челлендж
 - `/start` показывает главное меню, `🧪 Проверить оплату` открывает тарифы
 - Успешный платеж активирует подписку и показывает срок действия
 - Повтор того же платежа (рестарт во время оплаты) не добавляет второй месяц

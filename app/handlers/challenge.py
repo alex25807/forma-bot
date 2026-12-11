@@ -92,6 +92,7 @@ def _step_kb(step: str, uid: int, standard: bool = False, premium: bool = False)
     if step == "d1_morning":
         return InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🚀 Начать День 1", callback_data="ch:d1:go")],
+            [InlineKeyboardButton(text="📖 Так начинала Ольга", callback_data="story:olga:0")],
             [InlineKeyboardButton(text="👀 Что я получу за 3 дня?", callback_data="main:info")],
             [InlineKeyboardButton(text="↩️ В меню", callback_data="back:menu")],
         ])
@@ -155,7 +156,9 @@ async def _render_step(msg: Message, uid: int, step: str, edit: bool = True):
             "• посчитаем ориентир КБЖУ\n"
             "• соберём меню на 3 дня\n"
             "• при желании отметим вес\n\n"
-            "<i>Правило челленджа:</i> лучше на 1 шаг, чем на 0."
+            "<i>Правило челленджа:</i> лучше на 1 шаг, чем на 0.\n\n"
+            "Так начинали Ольга и Марина — "
+            "откройте «📖 Истории людей», если нужно узнать себя."
         )
     elif step == "d1_menu_pending":
         text = _progress(step) + (

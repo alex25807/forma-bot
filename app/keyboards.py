@@ -19,6 +19,7 @@ def kb_start(
     rows = [
         [InlineKeyboardButton(text="📊 Рассчитать ориентир", callback_data="main:calc")],
         [InlineKeyboardButton(text="🎯 Мини-челлендж 3 дня", callback_data="main:challenge")],
+        [InlineKeyboardButton(text="📖 Истории людей", callback_data="main:stories")],
         [InlineKeyboardButton(text="ℹ️ Как это работает", callback_data="main:info")],
     ]
     if has_profile:
@@ -454,6 +455,53 @@ def kb_locked_offer():
         [InlineKeyboardButton(text="💎 Открыть тарифы", callback_data="pay:choose")],
         [InlineKeyboardButton(text="↩️ Назад в меню", callback_data="back:menu")],
     ])
+
+
+def kb_story_teaser():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Это про меня — истории", callback_data="story:list")],
+        [InlineKeyboardButton(text="Сразу к расчёту", callback_data="main:calc")],
+        [InlineKeyboardButton(text="↩️ В меню", callback_data="back:menu")],
+    ])
+
+
+def kb_story_catalog():
+    from app.stories import STORIES
+    rows = [
+        [InlineKeyboardButton(text=s["button"], callback_data=f"story:{s['id']}:0")]
+        for s in STORIES
+    ]
+    rows.append([InlineKeyboardButton(text="↩️ В меню", callback_data="back:menu")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def kb_story_frame(story_id: str, index: int, total: int):
+    rows: list[list[InlineKeyboardButton]] = []
+    nav: list[InlineKeyboardButton] = []
+    if index > 0:
+        nav.append(InlineKeyboardButton(
+            text="← Назад",
+            callback_data=f"story:{story_id}:{index - 1}",
+        ))
+    if index < total - 1:
+        nav.append(InlineKeyboardButton(
+            text="Дальше →",
+            callback_data=f"story:{story_id}:{index + 1}",
+        ))
+    if nav:
+        rows.append(nav)
+    if index == total - 1:
+        rows.append([
+            InlineKeyboardButton(
+                text="🎯 Пройти тот же маршрут",
+                callback_data="main:challenge",
+            )
+        ])
+        rows.append([
+            InlineKeyboardButton(text="Другая история", callback_data="story:list"),
+        ])
+    rows.append([InlineKeyboardButton(text="↩️ В меню", callback_data="back:menu")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 remove_kb = ReplyKeyboardRemove()
