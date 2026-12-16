@@ -4,6 +4,8 @@ from aiogram import Router, F
 from aiogram.types import CallbackQuery, Message, InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.fsm.context import FSMContext
 
+from app.services.telegram_text import safe_edit_text
+
 from app.keyboards import kb_start, kb_gender
 from app.services.access import can_show_renew_menu
 from app.states import CalcForm, ChallengeForm
@@ -215,7 +217,7 @@ async def _render_step(msg: Message, uid: int, step: str, edit: bool = True):
         )
 
     if edit:
-        await msg.edit_text(
+        await safe_edit_text(msg, 
             text,
             parse_mode="HTML",
             reply_markup=_step_kb(step, uid, standard=standard, premium=premium),
@@ -276,7 +278,7 @@ async def d1_go(cb: CallbackQuery, state: FSMContext):
     await set_challenge_step(cb.from_user.id, "d1_menu_pending", active=True)
     await log_growth_event(cb.from_user.id, "challenge_d1_morning_done")
     await state.set_state(CalcForm.gender)
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "📊 <b>Поехали!</b>\n\n"
         "Сейчас быстро соберём анкету.\n"
         "Укажи ваш пол:",
@@ -312,7 +314,7 @@ async def d1_evening_start(cb: CallbackQuery):
             InlineKeyboardButton(text="😕 0-4", callback_data="ch:d1e:s:low"),
         ],
     ])
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "Насколько получилось следовать меню сегодня?\n"
         "<i>Выбери оценку по шкале 0-10.</i>",
         parse_mode="HTML",
@@ -333,7 +335,7 @@ async def d1_evening_score(cb: CallbackQuery):
             InlineKeyboardButton(text="Нет", callback_data=f"ch:d1e:n:{score}:n"),
         ],
     ])
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "Были перекусы вне плана?",
         reply_markup=kb,
     )
@@ -352,7 +354,7 @@ async def d1_evening_snacks(cb: CallbackQuery):
             InlineKeyboardButton(text="Нет", callback_data=f"ch:d1e:w:{score}:{snacks}:n"),
         ],
     ])
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "Удалось держать воду примерно на рекомендованном уровне?",
         reply_markup=kb,
     )
@@ -401,7 +403,7 @@ async def d1_evening_finish(cb: CallbackQuery):
         )
     except Exception:
         pass
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "Класс, спасибо за честность 🙌\n\n"
         f"Что уже хорошо: {strengths[0]}, {strengths[1]}.\n"
         f"Фокус на завтра: {focus}.\n\n"
@@ -424,7 +426,7 @@ async def d2_menu_done(cb: CallbackQuery):
         return
     await set_challenge_step(cb.from_user.id, "d2_evening", active=True)
     await log_growth_event(cb.from_user.id, "challenge_d2_menu_day_done")
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "✅ День 2 отмечен.\n"
         "Теперь быстро закроем день — и перейдём к финальному Дню 3.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
@@ -445,7 +447,7 @@ async def d2_evening_start(cb: CallbackQuery):
         [InlineKeyboardButton(text="Так же", callback_data="ch:d2e:d:same")],
         [InlineKeyboardButton(text="Сложнее", callback_data="ch:d2e:d:hard")],
     ])
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "По ощущениям сегодня было проще или сложнее, чем вчера?",
         reply_markup=kb,
     )
@@ -464,7 +466,7 @@ async def d2_evening_diff(cb: CallbackQuery):
         [InlineKeyboardButton(text="Привычка/компания", callback_data=f"ch:d2e:r:{diff}:habit")],
         [InlineKeyboardButton(text="Срывов не было", callback_data=f"ch:d2e:r:{diff}:none")],
     ])
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "Если были срывы/переедание, что стало главной причиной?",
         reply_markup=kb,
     )
@@ -503,7 +505,7 @@ async def d2_evening_finish(cb: CallbackQuery):
         )
     except Exception:
         pass
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "Супер, второй день закрыт 👏\n\n"
         f"По ощущениям: {diff_txt.get(diff, 'движемся по плану')}.\n"
         f"Главный барьер: {reason_txt.get(reason, 'не указан')}.\n"
@@ -526,7 +528,7 @@ async def d3_menu_done(cb: CallbackQuery):
         return
     await set_challenge_step(cb.from_user.id, "d3_evening", active=True)
     await log_growth_event(cb.from_user.id, "challenge_d3_menu_day_done")
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "✅ День 3 отмечен.\n"
         "Остался финальный шаг — подведём итог и закрепим план.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
@@ -554,7 +556,7 @@ async def d3_evening_start(cb: CallbackQuery, state: FSMContext):
     if not st:
         return
     await state.set_state(ChallengeForm.final_feedback)
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "Финальный штрих.\n\n"
         "Напиши в 2–6 слов, что больше всего помогло за эти 3 дня.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
@@ -614,7 +616,7 @@ async def d3_final_feedback(m: Message, state: FSMContext):
 @router.callback_query(F.data == "ch:offer:free")
 async def offer_free(cb: CallbackQuery):
     await log_growth_event(cb.from_user.id, "challenge_offer_free")
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "Отлично, остаёмся на бесплатном режиме.\n"
         "Если захочешь продолжить — просто открой главное меню и выбери следующий шаг.",
         reply_markup=await _kb(cb.from_user.id),
@@ -626,7 +628,7 @@ async def offer_free(cb: CallbackQuery):
 async def offer_paid(cb: CallbackQuery):
     offer = cb.data.split(":")[-1]
     await log_growth_event(cb.from_user.id, f"challenge_offer_{offer}")
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "Отличный выбор 🙌\n"
         "Открываю тарифы — выбери подходящий вариант.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[

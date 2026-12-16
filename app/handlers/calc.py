@@ -1,6 +1,8 @@
+import asyncio
 import logging
 
 from aiogram import Router, F
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandStart
 from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
@@ -51,7 +53,18 @@ from app.services.access import (
     can_recipe,
     can_show_renew_menu,
 )
-from app.services.telegram_text import answer_llm_html
+from app.services.export import (
+    USER_DOWNLOAD_FAIL,
+    ExportFile,
+    MenuExportError,
+    build_menu_export,
+    build_recipe_export,
+)
+from app.services.telegram_text import (
+    answer_llm_html,
+    safe_edit_reply_markup,
+    safe_edit_text,
+)
 from app.services.database import (
     a_is_subscribed as is_subscribed,
     a_get_profile as get_profile,
@@ -289,7 +302,7 @@ async def restart_from_calc_state(m: Message, state: FSMContext):
 @router.callback_query(F.data == "calc:cancel")
 async def cancel(cb: CallbackQuery, state: FSMContext):
     await state.clear()
-    await cb.message.edit_text("Расчёт отменён.")
+    await safe_edit_text(cb.message, "Расчёт отменён.")
     await cb.message.answer(
         "━━━━━━━━━━━━━━━━━━━━━\n"
         "       <b>F O R M A</b>\n"
@@ -306,7 +319,7 @@ async def edit_restart(cb: CallbackQuery, state: FSMContext):
     """Restart profile questionnaire to quickly correct input mistakes."""
     await state.clear()
     await state.set_state(CalcForm.gender)
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "📊 <b>Исправление данных</b>\n\n"
         "Давайте быстро введём анкету заново.\n"
         "Укажите ваш пол:",
@@ -322,7 +335,7 @@ async def edit_restart(cb: CallbackQuery, state: FSMContext):
 async def calc_start(cb: CallbackQuery, state: FSMContext):
     # Quota is for generating a menu, not for recalculating KBJU / editing the profile.
     await state.set_state(CalcForm.gender)
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "📊 <b>Расчёт ориентира</b>\n\n"
         "Укажите ваш пол:",
         parse_mode="HTML",
@@ -338,7 +351,7 @@ async def set_gender(cb: CallbackQuery, state: FSMContext):
     await state.set_state(CalcForm.height)
 
     label = "👨 Мужской" if gender == "male" else "👩 Женский"
-    await cb.message.edit_text(f"Пол: {label} ✓")
+    await safe_edit_text(cb.message, f"Пол: {label} ✓")
     await cb.message.answer(
         "Укажите <b>рост</b> в см\n<i>например: 175</i>",
         parse_mode="HTML",
@@ -415,7 +428,7 @@ async def set_activity(cb: CallbackQuery, state: FSMContext):
     await state.update_data(activity=activity)
     await state.set_state(CalcForm.target)
 
-    await cb.message.edit_text(f"Активность: {ACTIVITY_LABEL[activity]} ✓")
+    await safe_edit_text(cb.message, f"Активность: {ACTIVITY_LABEL[activity]} ✓")
     await cb.message.answer(
         "Какая у вас <b>цель</b>?",
         parse_mode="HTML",
@@ -432,7 +445,7 @@ async def set_target(cb: CallbackQuery, state: FSMContext):
     await state.update_data(target=target, restrictions=[])
     await state.set_state(CalcForm.goal_weight)
 
-    await cb.message.edit_text(f"Цель: {TARGET_LABEL[target]} ✓")
+    await safe_edit_text(cb.message, f"Цель: {TARGET_LABEL[target]} ✓")
 
     if target == "maintain":
         hint = "Если хотите зафиксировать желаемый вес — введите его.\nИначе нажмите <b>«Пропустить»</b>."
@@ -478,7 +491,7 @@ async def skip_goal_weight(cb: CallbackQuery, state: FSMContext):
     await state.update_data(goal_weight=None)
     await state.set_state(CalcForm.restrictions)
 
-    await cb.message.edit_text("🎯 Желаемый вес: <i>не указан</i> ✓", parse_mode="HTML")
+    await safe_edit_text(cb.message, "🎯 Желаемый вес: <i>не указан</i> ✓", parse_mode="HTML")
     await cb.message.answer(
         "⚕️ <b>Есть ли ограничения по здоровью?</b>\n\n"
         "Выберите все подходящие.\n"
@@ -505,7 +518,7 @@ async def restrictions_done(cb: CallbackQuery, state: FSMContext):
 @router.callback_query(CalcForm.restrictions, F.data == "restr:custom")
 async def custom_restriction(cb: CallbackQuery, state: FSMContext):
     await state.set_state(CalcForm.restrictions_detail)
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "✏️ Напишите ваши ограничения текстом.\n"
         "<i>Например: аллергия на орехи, вегетарианство</i>",
         parse_mode="HTML",
@@ -538,7 +551,7 @@ async def toggle_restriction(cb: CallbackQuery, state: FSMContext):
     )
 
     kb = kb_restrictions_done() if selected else kb_restrictions()
-    await cb.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+    await safe_edit_text(cb.message, text, parse_mode="HTML", reply_markup=kb)
     await cb.answer()
 
 
@@ -586,14 +599,14 @@ async def _after_restrictions(cb: CallbackQuery, state: FSMContext):
 @router.callback_query(CalcForm.accelerate, F.data == "accel:no")
 async def accel_no(cb: CallbackQuery, state: FSMContext):
     await state.update_data(accel_enabled=False, exercise_level=None, exercise_kcal=0)
-    await cb.message.edit_text("🙂 Ускорение: комфортный режим ✓")
+    await safe_edit_text(cb.message, "🙂 Ускорение: комфортный режим ✓")
     await _ask_food_prefs(cb, state)
 
 
 @router.callback_query(CalcForm.accelerate, F.data == "accel:yes")
 async def accel_yes(cb: CallbackQuery, state: FSMContext):
     await state.set_state(CalcForm.accelerate_level)
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "Выберите уровень активности для ускорения:\n"
         "<i>При подборе будем бережно учитывать ограничения по здоровью.</i>",
         parse_mode="HTML",
@@ -607,7 +620,7 @@ async def accel_level(cb: CallbackQuery, state: FSMContext):
     key = cb.data.split(":")[1]
     level_label, kcal = EXERCISE_LEVELS.get(key, EXERCISE_LEVELS["easy"])
     await state.update_data(accel_enabled=True, exercise_level=key, exercise_kcal=kcal)
-    await cb.message.edit_text(f"{level_label} ✓\nПримерный расход: ~{kcal} ккал/день")
+    await safe_edit_text(cb.message, f"{level_label} ✓\nПримерный расход: ~{kcal} ккал/день")
     await _ask_food_prefs(cb, state)
 
 
@@ -617,7 +630,7 @@ async def _ask_food_prefs(cb: CallbackQuery, state: FSMContext):
     data = await state.get_data()
     restrictions = data.get("restrictions", [])
     summary = _format_selected_restrictions(restrictions) if restrictions else "нет"
-    await cb.message.edit_text(f"Ограничения: {summary} ✓")
+    await safe_edit_text(cb.message, f"Ограничения: {summary} ✓")
 
     await state.update_data(food_prefs=[])
     await state.set_state(CalcForm.food_prefs)
@@ -661,7 +674,7 @@ async def food_prefs_done(cb: CallbackQuery, state: FSMContext):
 @router.callback_query(CalcForm.food_prefs, F.data == "pref:custom")
 async def food_prefs_custom(cb: CallbackQuery, state: FSMContext):
     await state.set_state(CalcForm.food_prefs_custom)
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "✏️ Напишите ваши предпочтения текстом.\n"
         "<i>Например: люблю индейку, не ем свинину,\n"
         "утром обязательно кофе с молоком</i>",
@@ -718,7 +731,7 @@ async def toggle_food_pref(cb: CallbackQuery, state: FSMContext):
         )
         kb = kb_food_prefs(selected)
 
-    await cb.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+    await safe_edit_text(cb.message, text, parse_mode="HTML", reply_markup=kb)
     await cb.answer()
 
 
@@ -758,7 +771,7 @@ async def cuisine_done(cb: CallbackQuery, state: FSMContext):
 @router.callback_query(CalcForm.cuisine, F.data == "cuisine:custom")
 async def cuisine_custom(cb: CallbackQuery, state: FSMContext):
     await state.set_state(CalcForm.cuisine_custom)
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "✏️ Напишите предпочитаемую кухню.\n"
         "<i>Например: узбекская, мексиканская,\n"
         "средиземноморская</i>",
@@ -795,9 +808,9 @@ async def toggle_cuisine(cb: CallbackQuery, state: FSMContext):
     await state.update_data(cuisine=selected)
 
     if selected:
-        await cb.message.edit_reply_markup(reply_markup=kb_cuisine_done(selected))
+        await safe_edit_reply_markup(cb.message, reply_markup=kb_cuisine_done(selected))
     else:
-        await cb.message.edit_reply_markup(reply_markup=kb_cuisine())
+        await safe_edit_reply_markup(cb.message, reply_markup=kb_cuisine())
     await cb.answer()
 
 
@@ -815,7 +828,7 @@ async def _show_kbju(cb: CallbackQuery, state: FSMContext, prefs_summary: str = 
 
     cuisine_labels = [CUISINE_LABELS.get(c, c) for c in cuisine if c != "any"]
     cuisine_text = ", ".join(cuisine_labels) if cuisine_labels else "любая"
-    await cb.message.edit_text(f"Кухня: {cuisine_text} ✓")
+    await safe_edit_text(cb.message, f"Кухня: {cuisine_text} ✓")
 
     result = compute_kbju(
         height_cm=data["height"],
@@ -924,7 +937,7 @@ async def set_soup_pref(cb: CallbackQuery, state: FSMContext):
     await set_profile_soup_pref(cb.from_user.id, wants_soup)
 
     label = "🥣 С супами" if wants_soup else "🚫 Без супов"
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         f"{label} ✓\n\n"
         "<i>Хотите примерное меню на 3 дня?</i>",
         parse_mode="HTML",
@@ -941,7 +954,7 @@ async def generate_menu(cb: CallbackQuery, state: FSMContext):
     if not await can_generate_menu(cb.from_user.id):
         await state.clear()
         await cb.answer()
-        await cb.message.edit_text(
+        await safe_edit_text(cb.message, 
             "🔒 Бесплатно доступно одно меню на 3 дня.\n"
             "Обновление меню — на тарифе «Стандарт» и выше.",
             reply_markup=kb_locked_offer(),
@@ -955,7 +968,7 @@ async def generate_menu(cb: CallbackQuery, state: FSMContext):
     wants_soup = data.get("wants_soup", True)
     await state.clear()
 
-    await cb.message.edit_reply_markup(reply_markup=None)
+    await safe_edit_reply_markup(cb.message, reply_markup=None)
     wait_msg = await cb.message.answer("⏳ Составляю меню, это займёт ~15 секунд...")
     await cb.answer()
 
@@ -1071,7 +1084,7 @@ async def generate_menu(cb: CallbackQuery, state: FSMContext):
 @router.callback_query(CalcForm.menu_confirm, F.data == "menu:no")
 async def skip_menu(cb: CallbackQuery, state: FSMContext):
     await state.clear()
-    await cb.message.edit_reply_markup(reply_markup=None)
+    await safe_edit_reply_markup(cb.message, reply_markup=None)
     await cb.message.answer(
         "Хорошо! Если что — я здесь 👇",
         reply_markup=await _kb(cb.from_user.id),
@@ -1108,7 +1121,7 @@ async def renew_menu(cb: CallbackQuery):
         )
         return
 
-    await cb.message.edit_reply_markup(reply_markup=None)
+    await safe_edit_reply_markup(cb.message, reply_markup=None)
     wait_msg = await cb.message.answer("⏳ Составляю новое меню на 3 дня...")
     await cb.answer()
 
@@ -1280,6 +1293,10 @@ async def renew_menu(cb: CallbackQuery):
 
 @router.callback_query(F.data == "menu:download_locked")
 async def download_menu_locked(cb: CallbackQuery):
+    logger.warning(
+        "menu download locked: user_id=%s tapped paywalled button",
+        cb.from_user.id,
+    )
     await log_growth_event(cb.from_user.id, "download_click", {"type": "menu", "locked": True})
     await cb.answer()
     await cb.message.answer(
@@ -1288,66 +1305,72 @@ async def download_menu_locked(cb: CallbackQuery):
         reply_markup=kb_locked_offer(),
     )
 
-def _strip_html(text: str) -> str:
-    """Remove HTML tags and decode entities for plain-text export."""
-    import re
-    text = re.sub(r"<br\s*/?>", "\n", text)
-    text = re.sub(r"<[^>]+>", "", text)
-    text = text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-    return text
 
-
-def _make_html_doc(title: str, header_info: str, body_html: str) -> str:
-    """Wrap content in a styled HTML document for nice viewing."""
-    return (
-        "<!DOCTYPE html>\n<html><head>\n"
-        '<meta charset="utf-8">\n'
-        f"<title>{title}</title>\n"
-        "<style>\n"
-        "  body { font-family: 'Segoe UI', Arial, sans-serif; max-width: 700px;\n"
-        "         margin: 30px auto; padding: 0 20px; line-height: 1.6;\n"
-        "         color: #333; background: #fafafa; }\n"
-        "  h1 { color: #2d6a4f; border-bottom: 2px solid #2d6a4f; padding-bottom: 8px; }\n"
-        "  .info { background: #e8f5e9; padding: 12px 16px; border-radius: 8px;\n"
-        "          margin-bottom: 20px; font-size: 14px; }\n"
-        "  .content { background: #fff; padding: 20px; border-radius: 8px;\n"
-        "             box-shadow: 0 1px 3px rgba(0,0,0,0.1); white-space: pre-wrap; }\n"
-        "</style>\n</head><body>\n"
-        f"<h1>{title}</h1>\n"
-        f'<div class="info">{header_info}</div>\n'
-        f'<div class="content">{body_html}</div>\n'
-        "</body></html>"
-    )
+async def _deliver_export(cb: CallbackQuery, export: ExportFile, uid: int, kind: str) -> None:
+    """Send the generated file; retry without HTML caption if Telegram rejects it."""
+    doc = BufferedInputFile(export.content, filename=export.filename)
+    try:
+        await cb.message.answer_document(
+            doc,
+            caption=export.caption,
+            parse_mode="HTML",
+        )
+    except TelegramBadRequest:
+        logger.exception(
+            "%s download: Telegram rejected document (HTML caption) "
+            "user_id=%s filename=%s size=%s",
+            kind,
+            uid,
+            export.filename,
+            len(export.content),
+        )
+        await cb.message.answer_document(doc, caption=export.plain_caption)
+    await cb.message.answer("Возвращаю в главное меню 👇", reply_markup=await _kb(uid))
 
 
 @router.callback_query(F.data == "menu:download")
 async def download_menu(cb: CallbackQuery):
     uid = cb.from_user.id
     await log_growth_event(uid, "download_click", {"type": "menu", "locked": False})
-    standard = await has_standard_access(uid)
-    if not standard:
-        await cb.answer("📥 Скачивание доступно по подписке / VIP", show_alert=True)
-        return
+    try:
+        if not await has_standard_access(uid):
+            logger.warning("menu download denied: no standard access user_id=%s", uid)
+            await cb.answer("📥 Скачивание доступно по подписке / VIP", show_alert=True)
+            return
 
-    last = await get_last_menu(uid)
-    if not last or not last.get("menu_text"):
-        await cb.answer("Меню не найдено. Сначала сгенерируйте.", show_alert=True)
-        return
+        last = await get_last_menu(uid)
+        if not last:
+            logger.warning("menu download: no menu_log row user_id=%s", uid)
+        else:
+            logger.info(
+                "menu download: user_id=%s menu_len=%s created_at=%r",
+                uid,
+                len(str(last.get("menu_text") or "")),
+                last.get("created_at"),
+            )
 
-    menu_text = last["menu_text"]
-    date_str = last["created_at"][:10]
-    header_info = (
-        f"Ориентир: {last['calories']} ккал "
-        f"(Б {last['protein_g']} / Ж {last['fat_g']} / У {last['carbs_g']})<br>"
-        f"Дата: {date_str}"
-    )
-
-    html = _make_html_doc("FORMA — Меню на 3 дня", header_info, menu_text)
-    file_bytes = html.encode("utf-8")
-    doc = BufferedInputFile(file_bytes, filename=f"forma_menu_{date_str}.html")
-    await cb.message.answer_document(doc, caption="📥 Ваше меню FORMA\n<i>Откройте в браузере</i>", parse_mode="HTML")
-    await cb.message.answer("Возвращаю в главное меню 👇", reply_markup=await _kb(uid))
-    await cb.answer()
+        export = await asyncio.to_thread(build_menu_export, last)
+        await _deliver_export(cb, export, uid, "menu")
+        await cb.answer()
+    except MenuExportError as e:
+        logger.exception("menu download rejected user_id=%s: %s", uid, e)
+        try:
+            await cb.answer(str(e), show_alert=True)
+        except Exception:
+            logger.exception("menu download: failed to answer callback user_id=%s", uid)
+    except Exception:
+        logger.exception("menu download failed user_id=%s", uid)
+        try:
+            await cb.answer(USER_DOWNLOAD_FAIL, show_alert=True)
+        except Exception:
+            logger.exception("menu download: failed to answer callback user_id=%s", uid)
+        try:
+            if cb.message:
+                await cb.message.answer(
+                    "Не получилось сформировать файл меню. Попробуйте ещё раз позже."
+                )
+        except Exception:
+            logger.exception("menu download: failed to send error message user_id=%s", uid)
 
 
 # ── Рецепт блюда ────────────────────────────────────────────────
@@ -1444,34 +1467,52 @@ async def generate_recipe(m: Message, state: FSMContext):
 async def download_recipe(cb: CallbackQuery, state: FSMContext):
     uid = cb.from_user.id
     await log_growth_event(uid, "download_click", {"type": "recipe", "locked": False})
-    standard = await has_standard_access(uid)
-    if not standard:
-        await cb.answer("📥 Скачивание доступно по подписке", show_alert=True)
-        return
+    try:
+        if not await has_standard_access(uid):
+            logger.warning("recipe download denied: no standard access user_id=%s", uid)
+            await cb.answer("📥 Скачивание доступно по подписке", show_alert=True)
+            return
 
-    data = await state.get_data()
-    recipe_text = data.get("last_recipe")
-    dish_name = data.get("last_recipe_dish", "рецепт")
+        data = await state.get_data()
+        recipe_text = data.get("last_recipe")
+        dish_name = data.get("last_recipe_dish", "рецепт")
+        if not recipe_text:
+            logger.warning(
+                "recipe download: no last_recipe in FSM user_id=%s dish=%r",
+                uid,
+                dish_name,
+            )
 
-    if not recipe_text:
-        await cb.answer("Рецепт не найден. Запросите новый.", show_alert=True)
-        return
-
-    html = _make_html_doc(
-        f"FORMA — Рецепт: {dish_name}",
-        f"Блюдо: {dish_name}",
-        recipe_text,
-    )
-    file_bytes = html.encode("utf-8")
-    safe_name = "".join(c if c.isalnum() or c in " _-" else "_" for c in dish_name)[:40]
-    doc = BufferedInputFile(file_bytes, filename=f"forma_recipe_{safe_name}.html")
-    await cb.message.answer_document(doc, caption="📥 Рецепт FORMA\n<i>Откройте в браузере</i>", parse_mode="HTML")
-    await cb.message.answer("Возвращаю в главное меню 👇", reply_markup=await _kb(uid))
-    await cb.answer()
+        export = await asyncio.to_thread(build_recipe_export, recipe_text, dish_name)
+        await _deliver_export(cb, export, uid, "recipe")
+        await cb.answer()
+    except MenuExportError as e:
+        logger.exception("recipe download rejected user_id=%s: %s", uid, e)
+        try:
+            await cb.answer(str(e), show_alert=True)
+        except Exception:
+            logger.exception("recipe download: failed to answer callback user_id=%s", uid)
+    except Exception:
+        logger.exception("recipe download failed user_id=%s", uid)
+        try:
+            await cb.answer(USER_DOWNLOAD_FAIL, show_alert=True)
+        except Exception:
+            logger.exception("recipe download: failed to answer callback user_id=%s", uid)
+        try:
+            if cb.message:
+                await cb.message.answer(
+                    "Не получилось сформировать файл рецепта. Попробуйте ещё раз позже."
+                )
+        except Exception:
+            logger.exception("recipe download: failed to send error message user_id=%s", uid)
 
 
 @router.callback_query(F.data == "recipe:download_locked")
 async def download_recipe_locked(cb: CallbackQuery):
+    logger.warning(
+        "recipe download locked: user_id=%s tapped paywalled button",
+        cb.from_user.id,
+    )
     await log_growth_event(cb.from_user.id, "download_click", {"type": "recipe", "locked": True})
     await cb.answer()
     await cb.message.answer(

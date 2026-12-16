@@ -9,7 +9,7 @@ from app.handlers.payments import router as payments_router
 from app.handlers.fitness import router as fitness_router
 from app.handlers.challenge import router as challenge_router
 from app.handlers.stories import router as stories_router
-from app.middleware import ConsentMiddleware
+from app.middleware import CallbackSafetyMiddleware, ConsentMiddleware
 from app.services.fsm_storage import SQLiteFSMStorage
 
 bot = Bot(token=settings.BOT_TOKEN)
@@ -17,6 +17,7 @@ dp = Dispatcher(storage=SQLiteFSMStorage())
 
 dp.message.middleware(ConsentMiddleware())
 dp.callback_query.middleware(ConsentMiddleware())
+dp.callback_query.middleware(CallbackSafetyMiddleware())
 
 dp.include_router(admin_router)
 dp.include_router(payments_router)

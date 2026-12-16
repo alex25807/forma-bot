@@ -20,7 +20,7 @@ from app.states import DailyForm, WeightForm, ReviewForm
 from app import texts
 from app.services.llm import chat_completion, vision_completion
 from app.services.access import can_export, can_show_renew_menu
-from app.services.telegram_text import answer_llm_html
+from app.services.telegram_text import answer_llm_html, safe_edit_text
 from app.services.database import (
     a_is_subscribed as is_subscribed,
     a_is_whitelisted as is_whitelisted,
@@ -73,7 +73,7 @@ async def _kb(user_id: int):
 @router.callback_query(F.data == "back:menu")
 async def back_to_menu(cb: CallbackQuery, state: FSMContext):
     await state.clear()
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "━━━━━━━━━━━━━━━━━━━━━\n"
         "       <b>F O R M A</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━\n\n"
@@ -90,7 +90,7 @@ async def back_to_menu(cb: CallbackQuery, state: FSMContext):
 async def morning(cb: CallbackQuery):
     profile = await get_profile(cb.from_user.id)
     if not profile:
-        await cb.message.edit_text(
+        await safe_edit_text(cb.message, 
             "Сначала сделаем базу 👇\n\n"
             "Нажмите «📊 Рассчитать ориентир»,\n"
             "чтобы я смог давать персональные чек-ины.",
@@ -98,7 +98,7 @@ async def morning(cb: CallbackQuery):
         )
         await cb.answer()
         return
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         texts.MORNING_PROMPT,
         reply_markup=kb_morning_state(),
     )
@@ -110,7 +110,7 @@ async def morning_state(cb: CallbackQuery):
     key = cb.data.split(":")[1]
     await save_morning_state(cb.from_user.id, key)
     reply = texts.MORNING_REPLY.get(key, "Принято.")
-    await cb.message.edit_text(reply, reply_markup=await _kb(cb.from_user.id))
+    await safe_edit_text(cb.message, reply, reply_markup=await _kb(cb.from_user.id))
     await cb.answer()
 
 
@@ -120,7 +120,7 @@ async def morning_state(cb: CallbackQuery):
 async def evening(cb: CallbackQuery):
     profile = await get_profile(cb.from_user.id)
     if not profile:
-        await cb.message.edit_text(
+        await safe_edit_text(cb.message, 
             "Разбор дня работает после настройки профиля.\n\n"
             "Нажмите «📊 Рассчитать ориентир»,\n"
             "и я включу персональный вечерний разбор.",
@@ -128,7 +128,7 @@ async def evening(cb: CallbackQuery):
         )
         await cb.answer()
         return
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         texts.EVENING_PROMPT,
         reply_markup=kb_evening_summary(),
     )
@@ -138,13 +138,13 @@ async def evening(cb: CallbackQuery):
 @router.callback_query(F.data == "evening:ok")
 async def evening_ok(cb: CallbackQuery):
     await save_evening_result(cb.from_user.id, "ok")
-    await cb.message.edit_text(texts.EVENING_OK, reply_markup=await _kb(cb.from_user.id))
+    await safe_edit_text(cb.message, texts.EVENING_OK, reply_markup=await _kb(cb.from_user.id))
     await cb.answer()
 
 
 @router.callback_query(F.data == "evening:deviation")
 async def evening_deviation(cb: CallbackQuery):
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         texts.DEVIATION_OPEN,
         reply_markup=kb_deviation_reason(),
     )
@@ -156,7 +156,7 @@ async def deviation_reason(cb: CallbackQuery):
     key = cb.data.split(":")[1]
     await save_evening_result(cb.from_user.id, "deviation", key)
     reply = texts.REASON_REPLY.get(key, "Принято.")
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         f"{reply}\n\n{texts.POST_SLIP_CLOSE}",
         parse_mode="HTML",
         reply_markup=await _kb(cb.from_user.id),
@@ -169,7 +169,7 @@ async def deviation_reason(cb: CallbackQuery):
 @router.callback_query(F.data == "evening:write")
 async def ask_food_text(cb: CallbackQuery, state: FSMContext):
     await state.set_state(DailyForm.food_log)
-    await cb.message.edit_text(texts.FOOD_LOG_PROMPT, parse_mode="HTML")
+    await safe_edit_text(cb.message, texts.FOOD_LOG_PROMPT, parse_mode="HTML")
     await cb.answer()
 
 
@@ -218,7 +218,7 @@ def _days_since(start_str: str | None) -> int | None:
 async def show_progress(cb: CallbackQuery):
     profile = await get_profile(cb.from_user.id)
     if not profile:
-        await cb.message.edit_text(
+        await safe_edit_text(cb.message, 
             "Сначала рассчитайте ориентир 📊",
             reply_markup=await _kb(cb.from_user.id),
         )
@@ -286,7 +286,7 @@ async def show_progress(cb: CallbackQuery):
         "Выберите действие 👇"
     )
 
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         text, parse_mode="HTML",
         reply_markup=kb_progress(has_premium=premium),
     )
@@ -403,7 +403,7 @@ async def need_premium(cb: CallbackQuery):
 @router.callback_query(F.data == "main:weight")
 async def ask_weight(cb: CallbackQuery, state: FSMContext):
     await state.set_state(WeightForm.weight)
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "⚖️ Введите ваш <b>текущий вес</b> в кг\n"
         "<i>например: 74.5</i>",
         parse_mode="HTML",
@@ -444,7 +444,7 @@ async def save_new_weight(m: Message, state: FSMContext):
 @router.callback_query(F.data == "main:review_send")
 async def ask_review(cb: CallbackQuery, state: FSMContext):
     await state.set_state(ReviewForm.text)
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "✍️ <b>Оставьте отзыв</b>\n\n"
         "Напишите, что думаете о FORMA.\n"
         "Ваше мнение поможет сделать сервис лучше.\n\n"

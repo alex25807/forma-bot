@@ -2,6 +2,8 @@ from aiogram import Router, F
 from aiogram.filters import CommandStart
 from aiogram.types import Message, CallbackQuery
 
+from app.services.telegram_text import safe_edit_text
+
 from app.keyboards import kb_start, kb_consent, kb_quick_start, kb_story_teaser, remove_kb
 from app.services.access import can_show_renew_menu
 from app.stories import TEASER_TEXT
@@ -146,7 +148,7 @@ async def quick_start(m: Message):
 
 @router.callback_query(F.data == "consent:policy")
 async def show_policy(cb: CallbackQuery):
-    await cb.message.edit_text(PRIVACY_POLICY, parse_mode="HTML", reply_markup=kb_consent())
+    await safe_edit_text(cb.message, PRIVACY_POLICY, parse_mode="HTML", reply_markup=kb_consent())
     await cb.answer()
 
 
@@ -154,7 +156,7 @@ async def show_policy(cb: CallbackQuery):
 async def accept_consent(cb: CallbackQuery):
     await save_consent(cb.from_user.id)
     await add_subscriber(cb.from_user.id, cb.from_user.username, cb.from_user.first_name)
-    await cb.message.edit_text("✅ Спасибо! Согласие принято.")
+    await safe_edit_text(cb.message, "✅ Спасибо! Согласие принято.")
     await cb.message.answer("Обновляю интерфейс…", reply_markup=remove_kb)
     await cb.message.answer(TEASER_TEXT, parse_mode="HTML", reply_markup=kb_story_teaser())
     await cb.answer()
@@ -236,7 +238,7 @@ async def how_it_works(cb: CallbackQuery):
         "<i>Без жёстких диет · Без срывов\n"
         "Без чувства вины</i>"
     )
-    await cb.message.edit_text(text, parse_mode="HTML", reply_markup=await _kb(cb.from_user.id))
+    await safe_edit_text(cb.message, text, parse_mode="HTML", reply_markup=await _kb(cb.from_user.id))
     await cb.answer()
 
 
@@ -267,7 +269,7 @@ async def subscribe(cb: CallbackQuery):
     )
 
     if is_new:
-        await cb.message.edit_text("✨ Оформляем подписку...")
+        await safe_edit_text(cb.message, "✨ Оформляем подписку...")
 
         try:
             await cb.message.answer(
@@ -299,7 +301,7 @@ async def subscribe(cb: CallbackQuery):
             reply_markup=kb,
         )
     else:
-        await cb.message.edit_text(
+        await safe_edit_text(cb.message, 
             "Вы уже подписаны ✓\n\n"
             "Выберите действие 👇",
             reply_markup=kb,
@@ -330,7 +332,7 @@ async def subscribed_info(cb: CallbackQuery):
         "<i>Для оформления напишите нам —\n"
         "подберём удобный вариант.</i>"
     )
-    await cb.message.edit_text(text, parse_mode="HTML", reply_markup=await _kb(cb.from_user.id))
+    await safe_edit_text(cb.message, text, parse_mode="HTML", reply_markup=await _kb(cb.from_user.id))
     await cb.answer()
 
 
