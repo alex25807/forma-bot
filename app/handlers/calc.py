@@ -1,7 +1,7 @@
 import logging
 
 from aiogram import Router, F
-from aiogram.filters import CommandStart
+from aiogram.filters import Command, CommandStart
 from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
 from aiogram.filters import StateFilter
@@ -318,13 +318,32 @@ async def edit_restart(cb: CallbackQuery, state: FSMContext):
 
 # ── Шаг 1: Пол ───────────────────────────────────────────────────
 
-@router.callback_query(F.data == "main:calc")
-async def calc_start(cb: CallbackQuery, state: FSMContext):
+CALC_START_TEXT = (
+    "📊 <b>Расчёт ориентира</b>\n\n"
+    "Укажите ваш пол:"
+)
+
+
+async def _begin_calc(state: FSMContext) -> None:
     # Quota is for generating a menu, not for recalculating KBJU / editing the profile.
     await state.set_state(CalcForm.gender)
+
+
+@router.message(Command("calc"))
+async def calc_command(m: Message, state: FSMContext):
+    await _begin_calc(state)
+    await m.answer(
+        CALC_START_TEXT,
+        parse_mode="HTML",
+        reply_markup=kb_gender(),
+    )
+
+
+@router.callback_query(F.data == "main:calc")
+async def calc_start(cb: CallbackQuery, state: FSMContext):
+    await _begin_calc(state)
     await cb.message.edit_text(
-        "📊 <b>Расчёт ориентира</b>\n\n"
-        "Укажите ваш пол:",
+        CALC_START_TEXT,
         parse_mode="HTML",
         reply_markup=kb_gender(),
     )

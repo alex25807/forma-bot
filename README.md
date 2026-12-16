@@ -58,6 +58,7 @@
 app/
 ├── main.py              # Точка входа, health-check сервер
 ├── bot.py               # Инициализация бота и роутеров
+├── commands.py          # Telegram Menu: setMyCommands + MenuButtonCommands
 ├── config.py            # Настройки (env-переменные)
 ├── states.py            # FSM-состояния
 ├── keyboards.py         # Все inline-клавиатуры
@@ -65,7 +66,7 @@ app/
 ├── prompts.py           # Системные промты для LLM
 ├── middleware.py         # Middleware согласия на обработку ПД
 ├── handlers/
-│   ├── start.py         # /start, информация, подписка
+│   ├── start.py         # /start, /help, информация, подписка
 │   ├── stories.py       # Карусель историй → челлендж
 │   ├── calc.py          # КБЖУ-калькулятор, меню, рецепты
 │   ├── daily.py         # Ежедневная поддержка, прогресс, фото-анализ
@@ -111,9 +112,13 @@ deploy/
 
 ## Команды пользователя
 
+При старте бот регистрирует эти команды в Telegram (`setMyCommands` + `MenuButtonCommands`), чтобы слева от поля ввода появилась кнопка **Menu** со списком.
+
 | Команда | Описание |
 |---|---|
 | `/start` | Главное меню |
+| `/calc` | Рассчитать ориентир КБЖУ |
+| `/help` | Как это работает |
 | `/myid` | Узнать свой Telegram ID |
 | `/deletedata` | Удалить все персональные данные (152-ФЗ) |
 

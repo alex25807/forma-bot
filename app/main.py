@@ -10,6 +10,7 @@ from aiogram.exceptions import (
 )
 
 from app.bot import bot, dp
+from app.commands import setup_bot_menu
 from app.config import settings
 from app.services.storage_path import get_db_path, missing_persistent_storage
 
@@ -85,6 +86,7 @@ async def main():
     # and leaves the user charged without a subscription.
     await bot.delete_webhook(drop_pending_updates=False)
     logger.info("Webhook cleared, starting polling (pending updates kept)")
+    await setup_bot_menu(bot)
     await dp.start_polling(bot, handle_signals=True)
 
 
