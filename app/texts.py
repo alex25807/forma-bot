@@ -75,3 +75,33 @@ FOOD_LOG_PROMPT = (
     "(без точных граммов).\n\n"
     "<i>Я дам одно наблюдение и один шаг на завтра.</i>"
 )
+
+
+def format_kbju_orientiry_card(
+    calories: int,
+    protein_g: int,
+    fat_g: int,
+    carbs_g: int,
+) -> str:
+    """Telegram HTML card for daily KBJU targets.
+
+    Uses horizontal rules and native ``<blockquote>`` — never Unicode
+    box-drawing vertical walls, which misalign in Telegram's proportional font.
+    """
+    calories = int(calories)
+    protein_g = int(protein_g)
+    fat_g = int(fat_g)
+    carbs_g = int(carbs_g)
+    return (
+        "━━━━━━━━━━━━━━━━━━━━━\n"
+        "📊  <b>ВАШИ ОРИЕНТИРЫ</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━\n"
+        "\n"
+        "<blockquote>"
+        f"🔥 <b>{calories} ккал</b>\n"
+        "\n"
+        f"🥩 Белки — <b>{protein_g} г</b>\n"
+        f"🧈 Жиры — <b>{fat_g} г</b>\n"
+        f"🍞 Углеводы — <b>{carbs_g} г</b>"
+        "</blockquote>"
+    )

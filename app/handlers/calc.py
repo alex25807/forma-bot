@@ -82,6 +82,7 @@ from app.services.database import (
     a_get_challenge_state as get_challenge_state,
 )
 from app.prompts import MENU_SYSTEM_SOUP, MENU_SYSTEM_NO_SOUP, RECIPE_SYSTEM
+from app.texts import format_kbju_orientiry_card
 
 logger = logging.getLogger(__name__)
 
@@ -902,17 +903,7 @@ async def _show_kbju(cb: CallbackQuery, state: FSMContext, prefs_summary: str = 
 
     text += (
         "\n"
-        "╔═══════════════════════╗\n"
-        "║  📊  <b>ВАШИ ОРИЕНТИРЫ</b>          ║\n"
-        "╠═══════════════════════╣\n"
-        "║                                              ║\n"
-        f"║  🔥  <b>{adjusted_calories}</b> ккал                  ║\n"
-        "║                                              ║\n"
-        f"║  🥩  Белки         <b>{result.protein_g}</b> г         ║\n"
-        f"║  🧈  Жиры          <b>{result.fat_g}</b> г         ║\n"
-        f"║  🍞  Углеводы   <b>{result.carbs_g}</b> г         ║\n"
-        "║                                              ║\n"
-        "╚═══════════════════════╝\n"
+        f"{format_kbju_orientiry_card(adjusted_calories, result.protein_g, result.fat_g, result.carbs_g)}\n"
         "\n"
         "<i>Хотите примерное меню на 3 дня?</i>"
     )
