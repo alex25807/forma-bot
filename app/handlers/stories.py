@@ -2,6 +2,7 @@
 
 from aiogram import Router, F
 from aiogram.types import CallbackQuery
+from app.services.telegram_text import safe_edit_text
 
 from app.keyboards import kb_story_catalog, kb_story_frame, kb_story_teaser
 from app.stories import (
@@ -21,7 +22,7 @@ STORY_FRAME = F.data.regexp(r"^story:(olga|dmitry|marina|sergey):\d+$")
 @router.callback_query(F.data == "main:stories")
 async def open_stories(cb: CallbackQuery):
     await log_growth_event(cb.from_user.id, "story_open", {"entry": "menu"})
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         catalog_text(),
         parse_mode="HTML",
         reply_markup=kb_story_catalog(),
@@ -32,7 +33,7 @@ async def open_stories(cb: CallbackQuery):
 @router.callback_query(F.data == "story:list")
 async def list_stories(cb: CallbackQuery):
     await log_growth_event(cb.from_user.id, "story_open", {"entry": "list"})
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         catalog_text(),
         parse_mode="HTML",
         reply_markup=kb_story_catalog(),
@@ -42,7 +43,7 @@ async def list_stories(cb: CallbackQuery):
 
 @router.callback_query(F.data == "story:teaser")
 async def show_teaser(cb: CallbackQuery):
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         TEASER_TEXT,
         parse_mode="HTML",
         reply_markup=kb_story_teaser(),
@@ -62,7 +63,7 @@ async def show_story_frame(cb: CallbackQuery):
     index = max(0, min(index, total - 1))
     if index == 0:
         await log_growth_event(cb.from_user.id, "story_read", {"id": story_id})
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         format_frame(story, index),
         parse_mode="HTML",
         reply_markup=kb_story_frame(story_id, index, total),

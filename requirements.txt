@@ -5,3 +5,4 @@ python-dotenv
 httpx
 matplotlib
 openpyxl
+fpdf2>=2.7

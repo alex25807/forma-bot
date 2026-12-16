@@ -10,7 +10,7 @@ from app.states import FitnessForm
 from app.keyboards import kb_fitness_level, kb_fitness_done, kb_start
 from app.services.llm import chat_completion
 from app.services.access import can_show_renew_menu
-from app.services.telegram_text import answer_llm_html
+from app.services.telegram_text import answer_llm_html, safe_edit_text
 from app.services.database import (
     a_get_profile as get_profile,
     a_get_fitness_level as get_fitness_level,
@@ -209,13 +209,13 @@ async def fitness_done(cb: CallbackQuery):
     else:
         text += "Каждый день — маленькая победа 🌱"
 
-    await cb.message.edit_text(text, parse_mode="HTML", reply_markup=await _kb(uid))
+    await safe_edit_text(cb.message, text, parse_mode="HTML", reply_markup=await _kb(uid))
     await cb.answer("✅ Записано!")
 
 
 @router.callback_query(F.data == "fit:skip")
 async def fitness_skip(cb: CallbackQuery):
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "Ничего страшного, отдых тоже важен.\n"
         "Завтра попробуем снова 🌱",
         reply_markup=await _kb(cb.from_user.id),

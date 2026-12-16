@@ -5,6 +5,7 @@ import logging
 from aiogram import Router, F
 from aiogram.filters import Command, Filter
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from app.services.telegram_text import safe_edit_text
 
 from app.config import settings
 from app.services.database import (
@@ -389,7 +390,7 @@ async def ask_delete_data(m: Message):
 @router.callback_query(F.data == "data:confirm_delete")
 async def confirm_delete(cb: CallbackQuery):
     await delete_user_data(cb.from_user.id)
-    await cb.message.edit_text(
+    await safe_edit_text(cb.message, 
         "✅ Все ваши данные удалены.\n\n"
         "Спасибо, что пользовались FORMA.\n"
         "Если захотите вернуться — просто откройте главное меню и выберите действие 👇",
@@ -400,5 +401,5 @@ async def confirm_delete(cb: CallbackQuery):
 
 @router.callback_query(F.data == "data:cancel_delete")
 async def cancel_delete(cb: CallbackQuery):
-    await cb.message.edit_text("Удаление отменено. Ваши данные на месте ✓")
+    await safe_edit_text(cb.message, "Удаление отменено. Ваши данные на месте ✓")
     await cb.answer()
