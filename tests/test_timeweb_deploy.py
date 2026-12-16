@@ -17,12 +17,15 @@ class TimewebDeployFilesTests(unittest.TestCase):
         self.assertIn("/var/lib/forma/forma.db", script)
         self.assertIn("/var/lib/forma/backup", script)
 
-    def test_readme_has_telegram_and_railway_stop_checklist(self):
+    def test_readme_documents_railway_volume_and_health(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("curl -I https://api.telegram.org", readme)
-        self.assertIn("systemctl enable --now forma-bot", readme)
-        self.assertIn("Stop на Railway", readme)
-        self.assertIn("Амстердам", readme)
+        self.assertIn("/data/forma.db", readme)
+        self.assertIn("8080", readme)
+        self.assertIn("/health", readme)
+        self.assertIn("python -m app.main", readme)
+        self.assertIn("python -m unittest discover -s tests -v", readme)
+        self.assertNotIn("systemctl enable --now forma-bot", readme)
+        self.assertNotIn("Stop на Railway", readme)
 
 
 if __name__ == "__main__":
